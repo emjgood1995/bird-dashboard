@@ -1,0 +1,6 @@
+.DS_Store
+birds.db
+birds.etag
+*.db.tmp
+.streamlit/secrets.toml
+birds_lfs.db

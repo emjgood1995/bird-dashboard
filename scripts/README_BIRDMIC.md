@@ -54,3 +54,30 @@ cd /path/to/bird-dashboard
 - Cleanup threshold: files older than 14 days
 
 You can override schedules/env vars when running `install_birdmic_cron.sh`.
+
+## Cloudflare R2 storage (replaces the git/LFS database push)
+
+The database is no longer stored in git. The Pi uploads it to a Cloudflare R2
+bucket, and the dashboard downloads it from there (checking hourly for changes).
+
+- `scripts/upload_db_to_r2.sh`
+  - Snapshots the BirdNET-Pi database, gzips it (~133 MB → ~19 MB) and
+    overwrites `birds.db.gz` in the bucket. Only one copy is ever kept.
+  - Reads credentials from `~/.config/birdmic/r2.env` (see the script header).
+
+Cron example (replaces the old `birdmic_sync_to_repo.sh` job):
+
+```
+30 3 * * * /path/to/bird-dashboard/scripts/upload_db_to_r2.sh >> ~/r2_upload.log 2>&1
+```
+
+Streamlit secrets needed by the dashboard (`.streamlit/secrets.toml` locally,
+or the app's Secrets settings on Streamlit Community Cloud):
+
+```toml
+[r2]
+account_id = "..."
+access_key_id = "..."
+secret_access_key = "..."
+bucket = "bird-dashboard"
+```

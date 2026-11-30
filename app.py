@@ -588,7 +588,89 @@ def fetch_bird_audio(sci_name: str):
 
 # ---- Load data ----
 APP_DIR = pathlib.Path(__file__).resolve().parent
-DB_PATH = APP_DIR / "birds_lfs.db"
+REMOTE_DB_PATH = APP_DIR / "birds.db"          # downloaded copy (git-ignored)
+LEGACY_DB_PATH = APP_DIR / "birds_lfs.db"      # old git/LFS copy, local dev only
+
+
+def r2_settings():
+    """Return the [r2] secrets block, or None when R2 isn't configured."""
+    try:
+        cfg = dict(st.secrets["r2"])
+    except Exception:
+        return None
+    required = ("account_id", "access_key_id", "secret_access_key", "bucket")
+    if not all(cfg.get(k) for k in required):
+        return None
+    cfg.setdefault("object_key", "birds.db.gz")
+    return cfg
+
+
+@st.cache_data(ttl=3600, show_spinner="Fetching latest bird data…")
+def sync_remote_database(account_id, access_key_id, secret_access_key, bucket, object_key):
+    """Download the database from Cloudflare R2 if it changed since last check.
+
+    Runs at most once an hour (cache TTL). Compares the object's ETag with
+    the last downloaded one so unchanged data is never re-downloaded.
+    Returns the ETag of the copy now on disk.
+    """
+    import gzip
+    import os
+    import shutil
+    import tempfile
+
+    import boto3
+
+    s3 = boto3.client(
+        "s3",
+        endpoint_url=f"https://{account_id}.r2.cloudflarestorage.com",
+        aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        region_name="auto",
+    )
+    etag_path = REMOTE_DB_PATH.with_suffix(".etag")
+    remote_etag = s3.head_object(Bucket=bucket, Key=object_key)["ETag"]
+    if REMOTE_DB_PATH.exists() and etag_path.exists() and etag_path.read_text() == remote_etag:
+        return remote_etag
+
+    fd, tmp_name = tempfile.mkstemp(dir=APP_DIR, suffix=".db.tmp")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            body = s3.get_object(Bucket=bucket, Key=object_key)["Body"]
+            if object_key.endswith(".gz"):
+                with gzip.GzipFile(fileobj=body) as src:
+                    shutil.copyfileobj(src, out, length=1024 * 1024)
+            else:
+                shutil.copyfileobj(body, out, length=1024 * 1024)
+        os.replace(tmp_name, REMOTE_DB_PATH)  # atomic swap; open readers keep old file
+    except BaseException:
+        pathlib.Path(tmp_name).unlink(missing_ok=True)
+        raise
+    etag_path.write_text(remote_etag)
+    return remote_etag
+
+
+def resolve_database_path():
+    cfg = r2_settings()
+    if cfg is None:
+        if LEGACY_DB_PATH.exists():
+            return LEGACY_DB_PATH
+        st.error(
+            "No bird database found. Add an `[r2]` section to the Streamlit "
+            "secrets so the app can download it from Cloudflare R2."
+        )
+        st.stop()
+    try:
+        sync_remote_database(**cfg)
+    except Exception as exc:
+        if REMOTE_DB_PATH.exists():
+            st.warning(f"Couldn't check for new bird data ({exc}); showing the last downloaded copy.")
+        else:
+            st.error(f"Couldn't download the bird database from R2: {exc}")
+            st.stop()
+    return REMOTE_DB_PATH
+
+
+DB_PATH = resolve_database_path()
 STATUS_PATH = APP_DIR / "UK_Birds_Generalized_Status.xlsx"
 DIET_PATH = APP_DIR / "species_diet.json"
 

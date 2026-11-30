@@ -5,3 +5,4 @@ openpyxl
 requests
 scipy
 scikit-learn
+boto3
