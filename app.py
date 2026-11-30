@@ -248,6 +248,14 @@ st.markdown("""
     letter-spacing: 0 !important;
     line-height: 1.12 !important;
   }
+  .weather-strip {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px 22px !important;
+    color: var(--muted) !important;
+    font-size: 0.98rem !important;
+    padding: 4px 2px 14px 2px !important;
+  }
   .daily-controls-spacer {
     height: 4px !important;
   }
@@ -441,6 +449,8 @@ def _hex_to_rgb(hex_color: str) -> str:
 
 
 def style_fig(fig):
+    if fig.layout.title.text:
+        fig.update_layout(title=dict(font=dict(size=19, color="#1a2416"), x=0.01, xanchor="left"))
     fig.update_layout(
         template="plotly_white",
         paper_bgcolor="#ffffff",
@@ -449,11 +459,6 @@ def style_fig(fig):
             family="Cabin, ui-sans-serif, system-ui, sans-serif",
             color="#1a2416",
             size=13,
-        ),
-        title=dict(
-            font=dict(size=19, color="#1a2416"),
-            x=0.01,
-            xanchor="left",
         ),
         legend=dict(
             font=dict(size=12, color="#1a2416"),
@@ -2595,7 +2600,8 @@ def render_news_insight(insight, all_data=None, period_data=None, start_date=Non
     )
     if insight.get("chart") and all_data is not None and period_data is not None:
         chart_key = headline_chart_key(insight, start_date, end_date, index)
-        render_news_chart(insight, all_data, period_data, start_date, end_date, weather_daily, chart_key)
+        with st.expander("See chart"):
+            render_news_chart(insight, all_data, period_data, start_date, end_date, weather_daily, chart_key)
 
 
 st.title("🐦 Garden Bird Dashboard")
@@ -2606,7 +2612,7 @@ show_save_notice()
 st.sidebar.header("Explore")
 
 _pages = [
-    "Daily Overview",
+    "Garden News",
     "Overview",
     "Community",
     "NMDS",
@@ -2680,7 +2686,20 @@ def sci_names_for_statuses(selected_statuses=(), excluded_statuses=()):
 
 selected_status_sci_names = sci_names_for_statuses(tuple(status_list))
 
-st.sidebar.subheader("Date Range")
+# Garden News has its own date controls, so the period filters are hidden there.
+# Their last values are remembered so they come back unchanged on other pages.
+show_period_filters = page != "Garden News"
+
+
+def remembered(name, default):
+    return st.session_state.get(f"_keep_{name}", default)
+
+
+def remember(name, value):
+    st.session_state[f"_keep_{name}"] = value
+    return value
+
+
 date_bounds = detection_bounds(
     *db_signature,
     min_conf=min_conf,
@@ -2690,40 +2709,6 @@ date_bounds = detection_bounds(
 min_date = pd.to_datetime(date_bounds[0]).date()
 max_date = pd.to_datetime(date_bounds[1]).date()
 
-date_range = st.sidebar.date_input(
-    "Select Date Range",
-    (min_date, max_date),
-    min_value=min_date,
-    max_value=max_date,
-)
-
-if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
-    start_date, end_date = date_range
-else:
-    start_date = end_date = date_range
-
-# ── Year / Season / Month sidebar filters ──
-st.sidebar.subheader("Year / Season / Month")
-
-_, _years_available = detection_dimensions(
-    *db_signature,
-    min_conf=min_conf,
-    species=tuple(species_list),
-    sci_names=selected_status_sci_names,
-    start_date=start_date,
-    end_date=end_date,
-)
-_years_available = list(_years_available)
-year_mode = st.sidebar.selectbox("Years", ["All years", "Select years"], index=0)
-selected_years = []
-if year_mode == "Select years":
-    selected_years = st.sidebar.multiselect(
-        "Choose years", _years_available,
-        default=_years_available[-1:] if _years_available else [],
-    )
-
-selected_season = st.sidebar.selectbox("Season", ["All", "Spring", "Summer", "Autumn", "Winter"], index=0)
-
 MONTHS_FULL = [
     (1, "January"), (2, "February"), (3, "March"), (4, "April"),
     (5, "May"), (6, "June"), (7, "July"), (8, "August"),
@@ -2732,10 +2717,64 @@ MONTHS_FULL = [
 month_num_by_name = {n: m for m, n in MONTHS_FULL}
 month_names_list  = [name for _, name in MONTHS_FULL]
 
-month_mode = st.sidebar.selectbox("Months", ["All months", "Choose month"], index=0)
-chosen_month = None
-if month_mode == "Choose month":
-    chosen_month = st.sidebar.selectbox("Choose month value", month_names_list, index=0)
+if show_period_filters:
+    st.sidebar.subheader("Date Range")
+    kept_range = remembered("date_range", (min_date, max_date))
+    if isinstance(kept_range, (tuple, list)):
+        kept_range = tuple(min(max(d, min_date), max_date) for d in kept_range)
+    date_range = remember("date_range", st.sidebar.date_input(
+        "Select Date Range",
+        kept_range,
+        min_value=min_date,
+        max_value=max_date,
+        key="date_range",
+    ))
+else:
+    date_range = remembered("date_range", (min_date, max_date))
+
+if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
+    start_date, end_date = date_range
+elif isinstance(date_range, (tuple, list)):
+    start_date = end_date = date_range[0]
+else:
+    start_date = end_date = date_range
+
+year_options = ["All years", "Select years"]
+season_options = ["All", "Spring", "Summer", "Autumn", "Winter"]
+month_options = ["All months", "Choose month"]
+if show_period_filters:
+    st.sidebar.subheader("Year / Season / Month")
+    _, _years_available = detection_dimensions(
+        *db_signature,
+        min_conf=min_conf,
+        species=tuple(species_list),
+        sci_names=selected_status_sci_names,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    _years_available = list(_years_available)
+    year_mode = remember("year_mode", st.sidebar.selectbox(
+        "Years", year_options, index=year_options.index(remembered("year_mode", "All years")), key="year_mode"))
+    selected_years = []
+    if year_mode == "Select years":
+        kept_years = [y for y in remembered("selected_years", _years_available[-1:]) if y in _years_available]
+        selected_years = remember("selected_years", st.sidebar.multiselect(
+            "Choose years", _years_available, default=kept_years, key="selected_years"))
+    selected_season = remember("season", st.sidebar.selectbox(
+        "Season", season_options, index=season_options.index(remembered("season", "All")), key="season"))
+    month_mode = remember("month_mode", st.sidebar.selectbox(
+        "Months", month_options, index=month_options.index(remembered("month_mode", "All months")), key="month_mode"))
+    chosen_month = None
+    if month_mode == "Choose month":
+        chosen_month = remember("chosen_month", st.sidebar.selectbox(
+            "Choose month value", month_names_list,
+            index=month_names_list.index(remembered("chosen_month", "January")), key="chosen_month"))
+else:
+    year_mode = remembered("year_mode", "All years")
+    selected_years = remembered("selected_years", []) if year_mode == "Select years" else []
+    selected_season = remembered("season", "All")
+    month_mode = remembered("month_mode", "All months")
+    chosen_month = remembered("chosen_month", None) if month_mode == "Choose month" else None
 
 st.sidebar.divider()
 
@@ -2777,7 +2816,7 @@ query_dated_preexclude = {
 
 review_df = pd.DataFrame()
 _filtered_pre_season_month = pd.DataFrame()
-if page == "Daily Overview":
+if page == "Garden News":
     daily_base = load_detection_rows(
         *db_signature,
         catalog_signature,
@@ -2847,7 +2886,7 @@ if page == "Data Quality":
 
 daily_available_dates = (
     sorted(daily_base["timestamp"].dt.date.unique().tolist())
-    if page == "Daily Overview"
+    if page == "Garden News"
     else []
 )
 
@@ -2871,20 +2910,51 @@ if daily_period_mode not in DAILY_PERIOD_OPTIONS:
 daily_window_start, daily_window_end = daily_period_bounds(daily_selected_date, daily_period_mode)
 daily_period_filtered = filter_date_window(daily_base, daily_window_start, daily_window_end)
 
-# ---- KPI cards ----
-kpi_source = daily_period_filtered if page == "Daily Overview" else filtered
-kpi1, kpi2, kpi3 = st.columns(3)
-kpi1.metric("Total Detections",  f"{len(kpi_source):,}")
-kpi2.metric("Unique Species",    f"{kpi_source['Com_Name'].nunique():,}")
-kpi3.metric("Average Confidence",
-            f"{kpi_source['Confidence'].mean():.2f}" if len(kpi_source) else "—")
+# ---- KPI cards (all pages except Garden News, which has its own) ----
+if page != "Garden News":
+    kpi1, kpi2, kpi3 = st.columns(3)
+    kpi1.metric("Total Detections", f"{len(filtered):,}")
+    kpi2.metric("Unique Species", f"{filtered['Com_Name'].nunique():,}")
+    kpi3.metric("Average Confidence",
+                f"{filtered['Confidence'].mean():.2f}" if len(filtered) else "—")
+    st.divider()
 
-st.divider()
 
-# ── Daily Overview ──────────────────────────────────────────────────────────
-if page == "Daily Overview":
-    st.markdown('<div class="news-feed-title">Garden News Feed</div>', unsafe_allow_html=True)
+def news_period_comparison(all_data, start_date, end_date):
+    """Typical detections/species for a period of this length, for KPI deltas.
 
+    Uses the same definition as the news feed's "vs the typical day/week"
+    headlines: the median over every same-length window on record.
+    Returns (detections, species, label) or None if there's too little history.
+    """
+    days = (end_date - start_date).days + 1
+    dated = all_data.dropna(subset=["timestamp"])
+    if dated.empty:
+        return None
+    dates = dated["timestamp"].dt.date
+    all_dates = pd.date_range(dates.min(), dates.max(), freq="D").date
+    daily_counts = dated.groupby(dates).size().reindex(all_dates, fill_value=0)
+    window_counts = daily_counts.rolling(days, min_periods=days).sum().dropna()
+    if len(window_counts) < 5:
+        return None
+    species_by_day = dated.groupby(dates)["Com_Name"].agg(set).reindex(all_dates)
+    species_by_day = species_by_day.apply(lambda s: s if isinstance(s, set) else set())
+    window_species = [
+        len(set().union(*species_by_day.iloc[i - days + 1:i + 1]))
+        for i in range(days - 1, len(species_by_day))
+    ]
+    label = "vs a typical day" if days == 1 else f"vs a typical {days}-day period"
+    return float(window_counts.median()), float(np.median(window_species)), label
+
+
+def pct_delta(value, baseline):
+    if baseline is None or baseline == 0:
+        return None
+    return f"{(value - baseline) / baseline * 100:+.0f}%"
+
+
+# ── Garden News ─────────────────────────────────────────────────────────────
+if page == "Garden News":
     if not daily_available_dates:
         st.info("No dated detections are available for the current species, status, and confidence filters.")
     else:
@@ -2901,6 +2971,7 @@ if page == "Daily Overview":
 
         daily_window_start, daily_window_end = daily_period_bounds(daily_selected_date, daily_period_mode)
         daily_period_filtered = filter_date_window(daily_base, daily_window_start, daily_window_end)
+        single_day = daily_window_start == daily_window_end
 
         with date_col:
             st.markdown(
@@ -2933,6 +3004,24 @@ if page == "Daily Overview":
         if len(daily_view) == 0:
             st.info("No detections were recorded for this period under the current filters.")
         else:
+            # ── Headline numbers ──
+            comparison = news_period_comparison(daily_base, daily_window_start, daily_window_end)
+            base_n, base_species, cmp_label = comparison if comparison else (None, None, "")
+            n_det = len(daily_view)
+            n_species = daily_view["Com_Name"].nunique()
+            hourly_total = daily_view.groupby("hour").size().reindex(range(24), fill_value=0)
+            busiest_hour = int(hourly_total.idxmax())
+
+            k1, k2, k3 = st.columns(3)
+            k1.metric("Detections", f"{n_det:,}", pct_delta(n_det, base_n),
+                      help=f"Change {cmp_label}" if cmp_label else None)
+            k2.metric("Species", f"{n_species:,}",
+                      None if base_species is None else f"{n_species - base_species:+.0f}",
+                      help=f"Change {cmp_label}" if cmp_label else None)
+            k3.metric("Busiest hour", f"{busiest_hour:02d}:00–{(busiest_hour + 1) % 24:02d}:00",
+                      help=f"{int(hourly_total.max()):,} detections in that hour")
+
+            # ── Weather ──
             weather_daily = None
             if {"Lat", "Lon"}.issubset(daily_view.columns) and daily_view["Lat"].notna().any() and daily_view["Lon"].notna().any():
                 w_lat = float(daily_view["Lat"].mode().iloc[0])
@@ -2943,6 +3032,38 @@ if page == "Daily Overview":
                     daily_window_end.strftime("%Y-%m-%d"),
                 )
 
+            weather_row = None
+            weather_bits = []
+            if weather_daily is not None and len(weather_daily):
+                if single_day:
+                    match = weather_daily[weather_daily["date"] == daily_window_end]
+                    weather_row = match.iloc[0] if len(match) else None
+                    if weather_row is not None:
+                        weather_bits = [
+                            ("🌡️", f"{weather_row['temp_max']:.0f}° / {weather_row['temp_min']:.0f}°C"),
+                            ("🌧️", f"{weather_row['precip_sum']:.1f} mm rain"),
+                            ("💨", f"wind up to {weather_row['wind_max']:.0f} km/h"),
+                            ("☀️", f"{weather_row['sunrise']:%H:%M}–{weather_row['sunset']:%H:%M}"),
+                        ]
+                else:
+                    weather_bits = [
+                        ("🌡️", f"avg {weather_daily['temp_max'].mean():.0f}° / {weather_daily['temp_min'].mean():.0f}°C"),
+                        ("🌧️", f"{weather_daily['precip_sum'].sum():.1f} mm rain in total"),
+                        ("💨", f"wind up to {weather_daily['wind_max'].max():.0f} km/h"),
+                    ]
+            if weather_bits:
+                st.markdown(
+                    '<div class="weather-strip">'
+                    + "".join(
+                        f'<span><span aria-hidden="true">{icon}</span> {html.escape(text)}</span>'
+                        for icon, text in weather_bits
+                    )
+                    + "</div>",
+                    unsafe_allow_html=True,
+                )
+
+            # ── News feed ──
+            st.markdown('<div class="news-feed-title">Garden News</div>', unsafe_allow_html=True)
             garden_events = load_garden_events()
             news_insights = build_news_insights(
                 daily_base,
@@ -2974,224 +3095,86 @@ if page == "Daily Overview":
                 if insight_key(insight) not in visible_news_keys
             ]
             if hidden_news_insights:
-                with st.expander("Explore more headlines"):
-                    insight_rows = [
-                        {
-                            "Headline": insight["headline"],
-                            "Detail": insight["detail"],
-                        }
-                        for insight in hidden_news_insights
-                    ]
-                    st.dataframe(pd.DataFrame(insight_rows), hide_index=True, use_container_width=True)
-
-            st.divider()
-            st.subheader("Drill-down")
-
-            st.subheader("Weather Summary")
-            if weather_daily is None or len(weather_daily) == 0:
-                st.info("No weather summary is available for this period.")
-            elif daily_window_start == daily_window_end:
-                weather_match = weather_daily[weather_daily["date"] == daily_window_end]
-                weather_daily_row = weather_match.iloc[0] if len(weather_match) else None
-                if weather_daily_row is None:
-                    st.info("No weather summary is available for this day.")
-                else:
-                    wx1, wx2, wx3 = st.columns(3)
-                    wx1.metric("Max Temp", f"{weather_daily_row['temp_max']:.1f}°C")
-                    wx2.metric("Min Temp", f"{weather_daily_row['temp_min']:.1f}°C")
-                    wx3.metric("Rainfall", f"{weather_daily_row['precip_sum']:.1f} mm")
-                    wx4, wx5 = st.columns(2)
-                    wx4.metric("Max Wind", f"{weather_daily_row['wind_max']:.1f} km/h")
-                    wx5.metric(
-                        "Daylight",
-                        (
-                            f"{weather_daily_row['sunrise'].strftime('%H:%M')} to "
-                            f"{weather_daily_row['sunset'].strftime('%H:%M')}"
+                with st.expander(f"{len(hidden_news_insights)} more headlines"):
+                    st.dataframe(
+                        pd.DataFrame(
+                            [{"Headline": i["headline"], "Detail": i["detail"]} for i in hidden_news_insights]
                         ),
+                        hide_index=True,
+                        use_container_width=True,
                     )
-            else:
-                wx1, wx2, wx3 = st.columns(3)
-                wx1.metric("Avg Max Temp", f"{weather_daily['temp_max'].mean():.1f}°C")
-                wx2.metric("Avg Min Temp", f"{weather_daily['temp_min'].mean():.1f}°C")
-                wx3.metric("Total Rainfall", f"{weather_daily['precip_sum'].sum():.1f} mm")
-                wx4, wx5 = st.columns(2)
-                wx4.metric("Peak Wind", f"{weather_daily['wind_max'].max():.1f} km/h")
-                wx5.metric("Weather Days", f"{len(weather_daily):,}")
-
-            species_order = daily_view["Com_Name"].value_counts().index.tolist()
-            species_color_map = {
-                sp: NATURE_PALETTE[i % len(NATURE_PALETTE)]
-                for i, sp in enumerate(species_order)
-            }
 
             st.divider()
 
-            species_counts = (
-                daily_view["Com_Name"].value_counts()
-                .rename_axis("Species")
-                .reset_index(name="Count")
-                .sort_values("Count", ascending=True)
-            )
+            # ── Activity through the day ──
+            st.subheader("Activity through the day")
+            hour_df = hourly_total.rename_axis("Hour").reset_index(name="Detections")
+            if not single_day:
+                hour_df["Detections"] = hour_df["Detections"] / (
+                    (daily_window_end - daily_window_start).days + 1
+                )
             fig = px.bar(
-                species_counts, x="Count", y="Species", orientation="h",
-                title="All Species by Detection Count",
-                color="Count",
-                color_continuous_scale=[[0, "#a3c47a"], [1, "#2d5233"]],
-                labels={"Count": "Detections", "Species": ""},
+                hour_df, x="Hour", y="Detections",
+                labels={"Detections": "Detections per day" if not single_day else "Detections",
+                        "Hour": "Hour of day"},
             )
-            fig.update_coloraxes(showscale=False)
-            fig.update_traces(marker_line_width=0)
-            fig.update_layout(height=max(420, len(species_counts) * 26))
+            fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
+                              hovertemplate="%{x}:00 — %{y:.0f} detections<extra></extra>")
+            if weather_row is not None:
+                for label, moment in (("Sunrise", weather_row["sunrise"]), ("Sunset", weather_row["sunset"])):
+                    x = moment.hour + moment.minute / 60 - 0.5
+                    fig.add_vline(x=x, line_dash="dot", line_color="#b8862f", line_width=1.5)
+                    fig.add_annotation(x=x, y=1, yref="paper", text=f"{label} {moment:%H:%M}",
+                                       showarrow=False, yanchor="bottom", font=dict(size=11, color="#8a6420"))
+            fig.update_layout(xaxis=dict(dtick=1, range=[-0.5, 23.5]), height=300, bargap=0.15)
             st.plotly_chart(style_fig(fig), width="stretch")
 
-            sp_hour = (
-                daily_view.groupby(["hour", "Com_Name"])
-                .size()
-                .reset_index(name="Count")
-            )
-            fig = px.area(
-                sp_hour, x="hour", y="Count",
-                color="Com_Name",
-                title="Activity by Hour by Species",
-                labels={"hour": "Hour of day", "Count": "Detections", "Com_Name": "Species"},
-                category_orders={"Com_Name": species_order},
-                color_discrete_map=species_color_map,
-            )
-            hourly_total = daily_view.groupby("hour").size().reset_index(name="Count")
-            fig.add_scatter(
-                x=hourly_total["hour"], y=hourly_total["Count"],
-                mode="lines+markers",
-                line=dict(color="#1a2416", width=2.5, dash="dot"),
-                marker=dict(size=5, color="#1a2416"),
-                name="Total", showlegend=True,
-            )
-            fig.update_layout(xaxis=dict(dtick=1))
-            fig.update_traces(marker_line_width=0)
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-            comp_hour = (
-                daily_view.groupby(["hour", "Com_Name"])
-                .size()
-                .reset_index(name="Count")
-            )
-            comp_hour["Percent"] = (
-                comp_hour.groupby("hour")["Count"]
-                .transform(lambda x: (x / x.sum()) * 100)
-            )
-            fig = px.bar(
-                comp_hour,
-                x="hour", y="Percent",
-                color="Com_Name",
-                title="Community Composition by Hour (%)",
-                labels={"hour": "Hour of day", "Percent": "% of detections", "Com_Name": "Species"},
-                category_orders={"Com_Name": species_order},
-                color_discrete_map=species_color_map,
-            )
-            fig.update_layout(barmode="stack", xaxis=dict(dtick=1))
-            fig.update_traces(marker_line_width=0)
-            st.plotly_chart(style_fig(fig), width="stretch")
-
+            # ── Who was about ──
+            st.subheader("Who was about")
+            st.caption("Each row is a species, busiest first. Darker cells mean more detections in that hour.")
+            species_counts = daily_view["Com_Name"].value_counts()
+            species_order = species_counts.index.tolist()
             heatmap_counts = (
                 daily_view.groupby(["Com_Name", "hour"])
                 .size()
                 .unstack(fill_value=0)
                 .reindex(index=species_order, columns=range(24), fill_value=0)
             )
+            row_labels = [f"{sp} ({species_counts[sp]:,})" for sp in species_order]
             fig = px.imshow(
                 heatmap_counts.values,
                 x=list(range(24)),
-                y=heatmap_counts.index.tolist(),
-                title="Species by Hour Heatmap",
+                y=row_labels,
                 color_continuous_scale=HEATMAP_SCALE,
-                labels={"x": "Hour of day", "y": "Species", "color": "Detections"},
+                labels={"x": "Hour of day", "y": "", "color": "Detections"},
                 aspect="auto",
             )
+            fig.update_traces(hovertemplate="%{y}<br>%{x}:00 — %{z} detections<extra></extra>")
             fig.update_layout(
-                xaxis=dict(dtick=1),
-                height=max(500, len(heatmap_counts.index) * 24),
-                coloraxis_colorbar=dict(
-                    title="Detections",
-                    tickfont=dict(size=11, color="#4a5c44"),
-                    title_font=dict(size=12, color="#4a5c44"),
-                    thickness=14,
-                ),
+                xaxis=dict(dtick=1, side="top"),
+                height=max(320, len(row_labels) * 24 + 80),
+                coloraxis_showscale=False,
             )
             st.plotly_chart(style_fig(fig), width="stretch")
 
-            species_windows = (
-                daily_view.groupby("Com_Name")
-                .agg(
-                    First_Appearance=("timestamp", "min"),
-                    Last_Appearance=("timestamp", "max"),
-                    Detections=("Com_Name", "size"),
-                    UK_Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else "Review Recording"),
-                )
-                .reset_index()
-                .rename(columns={"Com_Name": "Species"})
-            )
-            species_windows["Sort_Order"] = species_windows["Species"].map({sp: i for i, sp in enumerate(species_order)})
-            species_windows = species_windows.sort_values("Sort_Order")
-
-            same_moment = species_windows["First_Appearance"] == species_windows["Last_Appearance"]
-            species_windows.loc[same_moment, "Last_Appearance"] = (
-                species_windows.loc[same_moment, "Last_Appearance"] + pd.Timedelta(minutes=10)
-            )
-            species_windows["_start_str"] = species_windows["First_Appearance"].dt.strftime("%H:%M")
-            species_windows["_end_str"] = species_windows["Last_Appearance"].dt.strftime("%H:%M")
-
-            gantt_cmap = status_color_map(species_windows["UK_Status"].unique())
-            fig = px.timeline(
-                species_windows,
-                x_start="First_Appearance",
-                x_end="Last_Appearance",
-                y="Species",
-                color="UK_Status",
-                color_discrete_map=gantt_cmap,
-                hover_data={"Detections": True, "UK_Status": True},
-                title=(
-                    "First and Last Appearance by Species"
-                    if daily_window_start == daily_window_end
-                    else "First and Last Detection by Species"
-                ),
-                labels={"Species": "", "UK_Status": "UK Status"},
-            )
-            for trace in fig.data:
-                mask = species_windows["UK_Status"].astype(str) == trace.name
-                if mask.any():
-                    trace.customdata = species_windows.loc[mask, ["_start_str", "_end_str", "Detections"]].values
-                    trace.hovertemplate = (
-                        "<b>%{y}</b><br>"
-                        "First: %{customdata[0]}<br>"
-                        "Last: %{customdata[1]}<br>"
-                        "Detections: %{customdata[2]}"
-                        "<extra>%{fullData.name}</extra>"
+            with st.expander(f"Full species list ({len(species_order)})"):
+                fmt = "%H:%M" if single_day else "%d %b %H:%M"
+                species_table = (
+                    daily_view.groupby("Com_Name")
+                    .agg(
+                        Detections=("Com_Name", "size"),
+                        First=("timestamp", "min"),
+                        Last=("timestamp", "max"),
+                        Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
+                        Diet=("Diet", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
                     )
-            timeline_start = pd.Timestamp.combine(daily_window_start, datetime.time(0, 0))
-            timeline_end = pd.Timestamp.combine(daily_window_end, datetime.time(0, 0)) + pd.Timedelta(days=1)
-            timeline_axis = (
-                dict(
-                    range=[timeline_start, timeline_end],
-                    dtick=3600000,
-                    tickformat="%H:%M",
+                    .sort_values("Detections", ascending=False)
+                    .rename_axis("Species")
+                    .reset_index()
                 )
-                if daily_window_start == daily_window_end
-                else dict(
-                    range=[timeline_start, timeline_end],
-                    dtick=86400000,
-                    tickformat="%d %b",
-                )
-            )
-            fig.update_yaxes(
-                categoryorder="array",
-                categoryarray=list(reversed(species_windows["Species"].tolist())),
-            )
-            fig.update_layout(
-                height=max(500, len(species_windows) * 24),
-                xaxis_title="Time of day",
-                yaxis_title="",
-                xaxis=timeline_axis,
-            )
-            st.plotly_chart(style_fig(fig), width="stretch")
+                species_table["First"] = species_table["First"].dt.strftime(fmt)
+                species_table["Last"] = species_table["Last"].dt.strftime(fmt)
+                st.dataframe(species_table, hide_index=True, use_container_width=True)
 
 # ── Overview ────────────────────────────────────────────────────────────────
 elif page == "Overview":
