@@ -2904,14 +2904,19 @@ if daily_period_mode not in DAILY_PERIOD_OPTIONS:
 daily_window_start, daily_window_end = daily_period_bounds(daily_selected_date, daily_period_mode)
 daily_period_filtered = filter_date_window(daily_base, daily_window_start, daily_window_end)
 
-# ---- KPI cards (all pages except Garden News, which has its own) ----
-if page != "Garden News":
-    kpi1, kpi2, kpi3 = st.columns(3)
-    kpi1.metric("Total Detections", f"{len(filtered):,}")
-    kpi2.metric("Unique Species", f"{filtered['Com_Name'].nunique():,}")
-    kpi3.metric("Average Confidence",
-                f"{filtered['Confidence'].mean():.2f}" if len(filtered) else "—")
-    st.divider()
+# ---- Page summary numbers ----
+# Each page shows its own headline numbers (or none) rather than one shared row.
+def summary_row(items):
+    """Render a row of headline metrics: [(label, value, help-or-None), ...]."""
+    cols = st.columns(len(items))
+    for col, (label, value, help_text) in zip(cols, items):
+        col.metric(label, value, help=help_text)
+
+
+def clock(minutes):
+    """Format minutes after midnight as HH:MM."""
+    minutes = int(round(minutes))
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
 def news_period_comparison(all_data, start_date, end_date):
@@ -3180,6 +3185,15 @@ elif page == "Trends":
         tr_years = sorted(tr_df["year"].unique())
         multi_year = len(tr_years) >= 2
 
+        tr_days = tr_df["timestamp"].dt.date.nunique()
+        summary_row([
+            ("Detections", f"{len(tr_df):,}", None),
+            ("Species", f"{tr_df['Com_Name'].nunique():,}", None),
+            ("Days recorded", f"{tr_days:,}", "Days with at least one detection in the chosen period."),
+            ("Per day", f"{len(tr_df) / max(tr_days, 1):,.0f}", "Average detections on a recorded day."),
+        ])
+        st.divider()
+
         ctrl1, ctrl2 = st.columns([1, 1])
         with ctrl1:
             tr_res = st.radio("Group by", ["Week", "Month"], horizontal=True, key="trends_res")
@@ -3360,6 +3374,19 @@ elif page == "Trends":
 
 # ── Daily Rhythms ───────────────────────────────────────────────────────────
 elif page == "Daily Rhythms":
+    rh_all = filtered.dropna(subset=["timestamp"])
+    if not rh_all.empty:
+        rh_days = rh_all.groupby(rh_all["timestamp"].dt.date)["timestamp"].agg(["min", "max"])
+        first_min = rh_days["min"].dt.hour * 60 + rh_days["min"].dt.minute
+        span_hours = (rh_days["max"] - rh_days["min"]).dt.total_seconds() / 3600
+        busiest = rh_all.groupby(rh_all["timestamp"].dt.hour).size().idxmax()
+        summary_row([
+            ("Busiest hour", f"{busiest:02d}:00–{(busiest + 1) % 24:02d}:00", "The hour with the most detections overall."),
+            ("Dawn chorus starts", clock(first_min.median()),
+             "Typical time of the first detection each day (the median across all days)."),
+            ("Active hours", f"{span_hours.median():.1f} h",
+             "Typical time between the first and last detection each day."),
+        ])
     rh_view = page_tabs("rhythms", {
         "Time of day": ("🕐", "When in the day birds are busiest"),
         "Dawn chorus": ("🌅", "When singing starts each morning"),
@@ -3770,6 +3797,15 @@ elif page == "Daily Rhythms":
 
 # ── Data Quality ─────────────────────────────────────────────────
 elif page == "Data Quality":
+    summary_row([
+        ("Average confidence", f"{filtered['Confidence'].mean():.2f}" if len(filtered) else "—",
+         "Average BirdNET confidence of the detections shown (current filters)."),
+        ("Species to review", f"{review_df['Sci_Name'].nunique():,}" if len(review_df) else "0",
+         "Species still marked 'Review Recording'. Confirm or reject them under Edit species."),
+        ("Species without a diet",
+         f"{int((species_catalog['Diet'] == 'Unclassified').sum()):,}",
+         "Species not yet given a diet category. Classify them under Edit species."),
+    ])
     dq_view = page_tabs("dataquality", {
         "Review": ("🔍", "Check confidence and spot likely misidentifications"),
         "Edit species": ("✏️", "Set UK status and diet for species"),
