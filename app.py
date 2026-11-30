@@ -185,15 +185,16 @@ st.markdown("""
     line-height: 1.2 !important;
   }
 
-  /* Daily Rhythms view switcher: styled as a full-width tab bar */
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] {
+  /* Page view switchers (page_tabs helper): styled as a full-width tab bar */
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] {
     display: grid !important;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    grid-auto-flow: column !important;
+    grid-auto-columns: minmax(0, 1fr) !important;
     gap: 0 !important;
     border-bottom: 2px solid rgba(26,36,22,0.14) !important;
     margin-bottom: 1.25rem !important;
   }
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label {
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label {
     background: transparent !important;
     border: none !important;
     border-bottom: 4px solid transparent !important;
@@ -205,37 +206,37 @@ st.markdown("""
     align-items: flex-start !important;
     transition: background 0.15s ease, border-color 0.15s ease !important;
   }
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label:hover {
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label:hover {
     background: rgba(61,107,68,0.06) !important;
   }
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label[data-checked="true"],
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label:has(input:checked) {
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label[data-checked="true"],
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label:has(input:checked) {
     background: rgba(61,107,68,0.10) !important;
     border-bottom-color: var(--accent, #3d6b44) !important;
   }
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label p {
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label p {
     font-size: 1.12rem !important;
     font-weight: 800 !important;
   }
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label [data-testid="stCaptionContainer"] p,
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label small,
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label [data-testid="stWidgetLabel"] + div p {
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label [data-testid="stCaptionContainer"] p,
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label small,
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label [data-testid="stWidgetLabel"] + div p {
     font-size: 0.85rem !important;
     font-weight: 500 !important;
     color: var(--muted, #4a5c44) !important;
     margin-top: 2px !important;
   }
-  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label:not(:has(input:checked)) p {
+  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label:not(:has(input:checked)) p {
     opacity: 0.78 !important;
   }
   @media (max-width: 700px) {
-    section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label {
+    section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label {
       padding: 10px 8px !important;
     }
-    section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label p {
+    section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label p {
       font-size: 0.98rem !important;
     }
-    section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label [data-testid="stCaptionContainer"] {
+    section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label [data-testid="stCaptionContainer"] {
       display: none !important;
     }
   }
@@ -1034,6 +1035,21 @@ def report_save_result(error, saved_text):
             f"the app restarts, because it couldn't be saved to GitHub ({error}).",
         )
     st.rerun()
+
+
+def page_tabs(name, views):
+    """Full-width tab bar for switching between a page's views.
+
+    `views` maps each view name to (icon, one-line description). Only the
+    selected view is rendered, unlike st.tabs, which runs every tab's code.
+    Styled by the [class*="st-key-pagetabs_"] CSS rules.
+    """
+    return st.radio(
+        "View", list(views),
+        format_func=lambda v: f"{views[v][0]}  {v}",
+        captions=[desc for _, desc in views.values()],
+        horizontal=True, key=f"pagetabs_{name}", label_visibility="collapsed",
+    )
 
 
 def show_save_notice():
@@ -2640,11 +2656,10 @@ _pages = [
     "Garden News",
     "Trends",
     "Daily Rhythms",
+    "Species",
+    "Nearby Sightings",
     "NMDS",
     "Data Quality",
-    "Records",
-    "Nearby Sightings",
-    "Species Explorer",
 ]
 if datetime.date.today().month == 2 and datetime.date.today().day == 23:
     _pages.append("\U0001f382")
@@ -3366,17 +3381,11 @@ elif page == "Trends":
 
 # ── Daily Rhythms ───────────────────────────────────────────────────────────
 elif page == "Daily Rhythms":
-    RHYTHM_VIEWS = {
+    rh_view = page_tabs("rhythms", {
         "Time of day": ("🕐", "When in the day birds are busiest"),
         "Dawn chorus": ("🌅", "When singing starts each morning"),
         "Weather": ("🌦️", "How temperature, rain and wind affect activity"),
-    }
-    rh_view = st.radio(
-        "View", list(RHYTHM_VIEWS),
-        format_func=lambda v: f"{RHYTHM_VIEWS[v][0]}  {v}",
-        captions=[desc for _, desc in RHYTHM_VIEWS.values()],
-        horizontal=True, key="rhythms_view", label_visibility="collapsed",
-    )
+    })
 
     if rh_view == "Time of day":
         st.subheader("Activity through the day")
@@ -4209,297 +4218,6 @@ elif page == "Data Quality":
             error = save_species_status(sci_name, com_name, new_status)
             report_save_result(error, f"Set **{sci_name}** to *{new_status}*.")
 
-# ── Records ───────────────────────────────────────────────────────────────
-elif page == "Records":
-
-    # ── First & Last Detection per Species ──
-    st.subheader("First & Last Detection per Species")
-    st.caption("Earliest and most recent date each species was recorded.")
-
-    pr_df = filtered.dropna(subset=["timestamp"]).copy()
-    pr_df["year"] = pr_df["timestamp"].dt.year
-
-    pr_years_avail = sorted(pr_df["year"].dropna().unique())
-    pr_years = st.multiselect(
-        "Filter to years", pr_years_avail,
-        default=pr_years_avail, key="pr_years",
-    )
-
-    if pr_years:
-        pr_df = pr_df[pr_df["year"].isin(pr_years)].copy()
-
-    if len(pr_df) == 0:
-        st.info("No data available.")
-    else:
-        det_range = pr_df.groupby("Com_Name")["timestamp"].agg(["min", "max"]).reset_index()
-        det_range.columns = ["Species", "Earliest_Detection", "Latest_Detection"]
-        det_range["First Detected"] = det_range["Earliest_Detection"].dt.strftime("%Y-%m-%d")
-        det_range["Last Detected"] = det_range["Latest_Detection"].dt.strftime("%Y-%m-%d")
-        det_counts = pr_df["Com_Name"].value_counts().rename("Total Detections")
-        det_range = det_range.merge(det_counts, left_on="Species", right_index=True)
-
-        pr_k1, pr_k2 = st.columns(2)
-        pr_k1.metric("Total species recorded", det_range["Species"].nunique())
-        pr_k2.metric("Date range", f"{pr_df['timestamp'].min().strftime('%Y-%m-%d')} to {pr_df['timestamp'].max().strftime('%Y-%m-%d')}")
-
-        st.dataframe(
-            det_range[["Species", "First Detected", "Last Detected", "Total Detections"]]
-            .sort_values("First Detected"),
-            hide_index=True,
-        )
-
-        # ── Arrival & Departure Timeline (Gantt) ──
-        st.divider()
-        st.subheader("Arrival & Departure Timeline")
-        st.caption("Presence window for each species — first to last detection.")
-
-        gantt_view = st.radio(
-            "View", ["All years combined", "Average across years", "Year-over-year"],
-            horizontal=True, key="gantt_view",
-        )
-        gantt_top_n = st.slider("Top N species", 5, 50, 30, key="gantt_top_n")
-
-        def _gantt_chart(df, x_start, x_end, y, color, color_map=None, color_seq=None, labels=None):
-            """Build a Gantt chart with clean hover text (avoids px.timeline 'undefined' bug)."""
-            df = df.copy()
-            df["_start_str"] = df[x_start].dt.strftime("%Y-%m-%d")
-            df["_end_str"] = df[x_end].dt.strftime("%Y-%m-%d")
-            fig = px.timeline(
-                df, x_start=x_start, x_end=x_end, y=y, color=color,
-                color_discrete_map=color_map, color_discrete_sequence=color_seq,
-                labels=labels or {},
-            )
-            # Replace default hover with clean template
-            for trace in fig.data:
-                trace.hovertemplate = (
-                    "<b>%{y}</b><br>"
-                    "%{customdata[0]} → %{customdata[1]}"
-                    "<extra>%{fullData.name}</extra>"
-                )
-                # Build customdata from the matching rows
-                mask = df[y] == trace.name if y == color else df[color].astype(str) == trace.name
-                if mask.any():
-                    trace.customdata = df.loc[mask, ["_start_str", "_end_str"]].values
-            # Scale height to number of rows so bars don't get clipped
-            n_rows = df[y].nunique()
-            fig.update_layout(height=max(400, n_rows * 22))
-            return fig
-
-        if gantt_view == "All years combined":
-            gantt_df = det_range.nlargest(gantt_top_n, "Total Detections").copy()
-            # Ensure single-day detections are visible
-            mask = gantt_df["Earliest_Detection"] == gantt_df["Latest_Detection"]
-            gantt_df.loc[mask, "Latest_Detection"] = gantt_df.loc[mask, "Latest_Detection"] + pd.Timedelta(days=1)
-            # Merge UK_Status for colouring
-            sp_status = pr_df.drop_duplicates("Com_Name")[["Com_Name", "UK_Status"]]
-            gantt_df = gantt_df.merge(sp_status, left_on="Species", right_on="Com_Name", how="left")
-            gantt_df["UK_Status"] = gantt_df["UK_Status"].fillna("Review Recording")
-            gantt_df = gantt_df.sort_values("Earliest_Detection")
-            cmap = status_color_map(gantt_df["UK_Status"].unique())
-            fig = _gantt_chart(gantt_df, "Earliest_Detection", "Latest_Detection", "Species", "UK_Status", color_map=cmap)
-            fig.update_yaxes(categoryorder="array", categoryarray=gantt_df["Species"].tolist())
-            fig.update_layout(yaxis_title="", xaxis_title="")
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-        elif gantt_view == "Average across years":
-            # Average arrival/departure day-of-year across years, projected onto a reference year
-            per_yr = pr_df.groupby(["Com_Name", "year"])["timestamp"].agg(["min", "max"]).reset_index()
-            per_yr.columns = ["Species", "year", "first", "last"]
-            per_yr["first_doy"] = per_yr["first"].dt.dayofyear
-            per_yr["last_doy"] = per_yr["last"].dt.dayofyear
-            avg_doy = per_yr.groupby("Species")[["first_doy", "last_doy"]].mean().reset_index()
-            avg_doy["n_years"] = per_yr.groupby("Species")["year"].nunique().values
-            # Top N by total detections
-            top_species = pr_df["Com_Name"].value_counts().head(gantt_top_n).index.tolist()
-            avg_doy = avg_doy[avg_doy["Species"].isin(top_species)].copy()
-            # Project onto reference year 2000 (leap year, so all 366 days valid)
-            avg_doy["Start"] = pd.to_datetime("2000-01-01") + pd.to_timedelta(avg_doy["first_doy"].round() - 1, unit="D")
-            avg_doy["End"] = pd.to_datetime("2000-01-01") + pd.to_timedelta(avg_doy["last_doy"].round() - 1, unit="D")
-            # Pad single-day
-            mask = avg_doy["Start"] == avg_doy["End"]
-            avg_doy.loc[mask, "End"] = avg_doy.loc[mask, "End"] + pd.Timedelta(days=1)
-            # Merge UK_Status
-            sp_status = pr_df.drop_duplicates("Com_Name")[["Com_Name", "UK_Status"]]
-            avg_doy = avg_doy.merge(sp_status, left_on="Species", right_on="Com_Name", how="left")
-            avg_doy["UK_Status"] = avg_doy["UK_Status"].fillna("Review Recording")
-            avg_doy = avg_doy.sort_values("first_doy")
-            cmap = status_color_map(avg_doy["UK_Status"].unique())
-            fig = _gantt_chart(avg_doy, "Start", "End", "Species", "UK_Status", color_map=cmap)
-            fig.update_yaxes(categoryorder="array", categoryarray=avg_doy["Species"].tolist())
-            # Format x-axis as month names (reference year)
-            fig.update_layout(
-                yaxis_title="", xaxis_title="",
-                xaxis=dict(
-                    tickformat="%b",
-                    dtick="M1",
-                ),
-            )
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-        else:
-            # Year-over-year mode
-            yoy = pr_df.groupby(["Com_Name", "year"])["timestamp"].agg(["min", "max"]).reset_index()
-            yoy.columns = ["Species", "year", "Start", "End"]
-            # Pad single-day
-            mask = yoy["Start"] == yoy["End"]
-            yoy.loc[mask, "End"] = yoy.loc[mask, "End"] + pd.Timedelta(days=1)
-            # Top N by total detections
-            top_species = pr_df["Com_Name"].value_counts().head(gantt_top_n).index.tolist()
-            yoy = yoy[yoy["Species"].isin(top_species)].copy()
-            yoy["year_str"] = yoy["year"].astype(str)
-            yoy["Label"] = yoy["Species"] + " (" + yoy["year_str"] + ")"
-            yoy = yoy.sort_values(["Species", "year"])
-            fig = _gantt_chart(yoy, "Start", "End", "Label", "year_str", color_seq=NATURE_PALETTE, labels={"year_str": "Year"})
-            fig.update_yaxes(categoryorder="array", categoryarray=yoy["Label"].tolist())
-            fig.update_layout(yaxis_title="", xaxis_title="")
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-    st.divider()
-
-    # ── Rarest Visitors ──
-    st.subheader("Rarest Visitors")
-    st.caption("Species with the fewest total detections — when they appeared and at what confidence.")
-    pr_rarest_n = st.slider("N rarest species", 5, 30, 15, key="pr_rarest_n")
-
-    if len(pr_df) == 0:
-        st.info("No data available.")
-    else:
-        # Identify the N rarest species
-        species_counts = pr_df["Com_Name"].value_counts()
-        rare_species = species_counts.tail(pr_rarest_n).index.tolist()
-        rare_df = pr_df[pr_df["Com_Name"].isin(rare_species)].copy()
-        rare_df["date"] = rare_df["timestamp"].dt.date
-
-        # Timeline scatter — coloured by UK status
-        cmap = status_color_map(rare_df["UK_Status"].dropna().unique())
-        # Order species by detection count (fewest at top)
-        species_order = species_counts.loc[rare_species].sort_values().index.tolist()
-
-        fig = px.scatter(
-            rare_df, x="date", y="Com_Name",
-            color="UK_Status",
-            size="Confidence",
-            size_max=12,
-            title=f"Rarest {pr_rarest_n} Species — Detection Timeline",
-            labels={"date": "Date", "Com_Name": "Species", "UK_Status": "UK Status",
-                    "Confidence": "Confidence"},
-            color_discrete_map=cmap,
-            category_orders={"Com_Name": species_order},
-            hover_data={"Confidence": ":.2f", "date": True},
-        )
-        fig.update_traces(marker=dict(opacity=0.8, line=dict(width=0.5, color="#1a2416")))
-        fig.update_layout(height=max(400, len(species_order) * 22))
-        st.plotly_chart(style_fig(fig), width="stretch")
-
-        # Detail table
-        rare_table = (
-            rare_df.groupby("Com_Name")
-            .agg(
-                Detections=("Com_Name", "size"),
-                Avg_Confidence=("Confidence", "mean"),
-                First_Seen=("timestamp", "min"),
-                Last_Seen=("timestamp", "max"),
-                UK_Status=("UK_Status", "first"),
-            )
-            .reset_index()
-        )
-        rare_table["First Seen"] = rare_table["First_Seen"].dt.strftime("%Y-%m-%d")
-        rare_table["Last Seen"] = rare_table["Last_Seen"].dt.strftime("%Y-%m-%d")
-        rare_table["Avg Confidence"] = rare_table["Avg_Confidence"].round(3)
-        rare_table = rare_table.sort_values("Detections")
-
-        st.dataframe(
-            rare_table[["Com_Name", "Detections", "Avg Confidence", "First Seen", "Last Seen", "UK_Status"]]
-            .rename(columns={"Com_Name": "Species", "UK_Status": "UK Status"}),
-            hide_index=True,
-        )
-
-    st.divider()
-
-    # ── Longest Detection Streak ──
-    st.subheader("Longest Detection Streak")
-
-    if len(pr_df) == 0:
-        st.info("No data available.")
-    else:
-        def longest_streak(dates):
-            """Compute longest run of consecutive days."""
-            if len(dates) == 0:
-                return 0
-            unique_days = sorted(set(dates))
-            best = 1
-            current = 1
-            for i in range(1, len(unique_days)):
-                if (unique_days[i] - unique_days[i - 1]).days == 1:
-                    current += 1
-                    best = max(best, current)
-                else:
-                    current = 1
-            return best
-
-        pr_df["det_date"] = pr_df["timestamp"].dt.date
-        streak_data = (
-            pr_df.groupby("Com_Name")["det_date"]
-            .apply(lambda x: longest_streak(x.tolist()))
-            .reset_index(name="Longest_Streak")
-            .sort_values("Longest_Streak", ascending=False)
-        )
-
-        st.metric("Top streak", f"{streak_data['Longest_Streak'].max()} days" if len(streak_data) else "—")
-        st.dataframe(
-            streak_data.rename(columns={"Com_Name": "Species", "Longest_Streak": "Longest Streak (days)"}),
-            hide_index=True,
-        )
-
-    # ── Phenology Calendar ──
-    st.divider()
-    st.subheader("Phenology Calendar")
-    st.caption("When each species is active throughout the year.")
-
-    pheno_col1, pheno_col2 = st.columns(2)
-    with pheno_col1:
-        pheno_top_n = st.slider("Top N species", 5, 40, 25, key="pheno_top_n")
-    with pheno_col2:
-        pheno_metric = st.radio("Metric", ["Detections", "Days active"], horizontal=True, key="pheno_metric")
-
-    if len(filtered) > 0:
-        if pheno_metric == "Detections":
-            pheno_agg = filtered.groupby(["Com_Name", "month"]).size().reset_index(name="value")
-        else:
-            pheno_agg = filtered.groupby(["Com_Name", "month"])["Date"].nunique().reset_index(name="value")
-
-        pheno_totals = pheno_agg.groupby("Com_Name")["value"].sum().nlargest(pheno_top_n)
-        pheno_species = pheno_totals.index.tolist()
-        pheno_agg = pheno_agg[pheno_agg["Com_Name"].isin(pheno_species)]
-
-        pheno_pivot = pheno_agg.pivot(index="Com_Name", columns="month", values="value").fillna(0)
-        pheno_pivot = pheno_pivot.reindex(columns=range(1, 13), fill_value=0)
-        pheno_pivot = pheno_pivot.loc[pheno_species]  # sort by total descending
-
-        fig = px.imshow(
-            pheno_pivot.values,
-            x=list(MONTH_LABELS.values()),
-            y=pheno_pivot.index.tolist(),
-            title=f"Phenology Calendar · {pheno_metric}",
-            color_continuous_scale=HEATMAP_SCALE,
-            labels={"x": "Month", "y": "Species", "color": pheno_metric},
-            aspect="auto",
-        )
-        fig.update_layout(
-            xaxis=dict(dtick=1),
-            yaxis=dict(dtick=1),
-            height=max(400, len(pheno_pivot) * 22),
-            coloraxis_colorbar=dict(
-                title=pheno_metric,
-                tickfont=dict(size=11, color="#4a5c44"),
-                title_font=dict(size=12, color="#4a5c44"),
-                thickness=14,
-            ),
-        )
-        st.plotly_chart(style_fig(fig), width="stretch")
-    else:
-        st.info("No data available for the current filters.")
-
     # ── Classify Unclassified Species ──
     st.divider()
     st.subheader("Classify Unclassified Species")
@@ -4527,6 +4245,223 @@ elif page == "Records":
             sci_name = unclassified.iloc[idx]["Sci_Name"]
             error = save_species_diet(sci_name, diet)
             report_save_result(error, f"Classified **{sci_name}** as *{diet}*.")
+
+# ── Species ─────────────────────────────────────────────────────────────────
+elif page == "Species":
+    sp_all = filtered.dropna(subset=["timestamp"]).copy()
+    if sp_all.empty:
+        st.info("No species available for the current filters.")
+    else:
+        sp_all["date"] = sp_all["timestamp"].dt.date
+
+        def longest_streak(dates):
+            """Longest run of consecutive days in a collection of dates."""
+            days = sorted(set(dates))
+            best = run = 1
+            for prev, cur in zip(days, days[1:]):
+                run = run + 1 if (cur - prev).days == 1 else 1
+                best = max(best, run)
+            return best if days else 0
+
+        species_pairs = (
+            sp_all[["Com_Name", "Sci_Name"]].drop_duplicates().sort_values("Com_Name").reset_index(drop=True)
+        )
+        species_labels = (species_pairs["Com_Name"] + "  (" + species_pairs["Sci_Name"] + ")").tolist()
+        bird_of_day = species_labels[
+            int(hashlib.md5(str(datetime.date.today()).encode()).hexdigest(), 16) % len(species_labels)
+        ]
+        if st.session_state.get("se_species") not in species_labels:
+            st.session_state["se_species"] = bird_of_day
+
+        sp_view = page_tabs("species", {
+            "One species": ("🐦", "Profile, facts and when it's about"),
+            "All species": ("📋", "Every species recorded, side by side"),
+        })
+
+        if sp_view == "One species":
+            chosen_label = st.selectbox("Choose a species", species_labels, key="se_species")
+            row = species_pairs.iloc[species_labels.index(chosen_label)]
+            se_com, se_sci = row["Com_Name"], row["Sci_Name"]
+            sp_df = sp_all[sp_all["Com_Name"] == se_com]
+            if chosen_label == bird_of_day:
+                st.caption("⭐ Bird of the day: a different species is picked each day.")
+
+            se_status = sp_df["UK_Status"].mode().iloc[0] if len(sp_df) else "Unknown"
+            se_diet = sp_df["Diet"].mode().iloc[0] if len(sp_df) else "Unclassified"
+            badges = (
+                f'<span style="background:{STATUS_COLORS.get(se_status, "#8c9c8c")};color:#fff;padding:3px 10px;'
+                f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(str(se_status))}</span>'
+                f'<span style="background:{DIET_COLORS.get(se_diet, "#8c9c8c")};color:#fff;padding:3px 10px;'
+                f'border-radius:8px;font-size:0.85rem;font-weight:600">{html.escape(str(se_diet))}</span>'
+            )
+
+            wiki = fetch_wiki_summary(se_sci) or fetch_wiki_summary(se_com)
+            img_col, text_col = st.columns([1, 2], gap="large")
+            with img_col:
+                if wiki and wiki["thumbnail_url"]:
+                    st.image(wiki["thumbnail_url"], use_container_width=True)
+                bird_audio = fetch_bird_audio(se_sci)
+                if bird_audio and bird_audio["file"]:
+                    st.audio(bird_audio["file"], format=bird_audio["format"])
+                    st.caption(f"Recording: [Wikimedia Commons]({bird_audio['page']})")
+            with text_col:
+                st.markdown(f"### {se_com}")
+                st.markdown(f"*{se_sci}*")
+                st.markdown(badges, unsafe_allow_html=True)
+                if wiki:
+                    st.markdown(wiki["extract"])
+                    if wiki["page_url"]:
+                        st.markdown(f"[Read more on Wikipedia]({wiki['page_url']})")
+                else:
+                    st.caption("Couldn't load a description from Wikipedia.")
+
+            st.divider()
+            days_seen = sp_df["date"].nunique()
+            f1, f2, f3, f4, f5 = st.columns(5)
+            f1.metric("Detections", f"{len(sp_df):,}")
+            f2.metric("Days recorded", f"{days_seen:,}")
+            first_ts, last_ts = sp_df["timestamp"].min(), sp_df["timestamp"].max()
+            f3.metric("First seen", f"{first_ts.day} {first_ts:%b}", help=f"{first_ts:%A %d %B %Y, %H:%M}")
+            f4.metric("Last seen", f"{last_ts.day} {last_ts:%b}", help=f"{last_ts:%A %d %B %Y, %H:%M}")
+            f5.metric("Longest streak", f"{longest_streak(sp_df['date'])} days",
+                      help="Most consecutive days it was recorded.")
+
+            st.subheader(f"When the {se_com} is about")
+            c_day, c_season = st.columns(2, gap="large")
+            with c_day:
+                by_hour = sp_df.groupby("hour").size().reindex(range(24), fill_value=0) / max(days_seen, 1)
+                fig = px.bar(x=by_hour.index, y=by_hour.values,
+                             labels={"x": "Hour of day", "y": "Detections per day recorded"},
+                             title="Through the day")
+                fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
+                                  hovertemplate="%{x}:00 — %{y:.1f}<extra></extra>")
+                fig.update_layout(xaxis=dict(dtick=3, range=[-0.5, 23.5]), height=300, bargap=0.1)
+                st.plotly_chart(style_fig(fig), width="stretch")
+            with c_season:
+                weekly = (
+                    sp_df.assign(week_start=sp_df["timestamp"].dt.to_period("W").dt.start_time)
+                    .groupby("week_start").size()
+                )
+                all_weeks = pd.date_range(sp_all["timestamp"].min().to_period("W").start_time,
+                                          sp_all["timestamp"].max().to_period("W").start_time, freq="7D")
+                weekly = weekly.reindex(all_weeks, fill_value=0)
+                fig = px.bar(x=weekly.index, y=weekly.values,
+                             labels={"x": "", "y": "Detections per week"}, title="Through the season")
+                fig.update_traces(marker_color=TERTIARY, marker_line_width=0,
+                                  hovertemplate="Week of %{x|%d %b %Y} — %{y}<extra></extra>")
+                fig.update_layout(height=300, bargap=0.1)
+                st.plotly_chart(style_fig(fig), width="stretch")
+
+            if github_token() is not None:
+                with st.expander("✏️ Edit status or diet"):
+                    with st.form("se_update_status"):
+                        e1, e2 = st.columns(2)
+                        se_new_status = e1.selectbox(
+                            "UK status", SPECIES_STATUSES,
+                            index=SPECIES_STATUSES.index(se_status) if se_status in SPECIES_STATUSES else 0,
+                        )
+                        se_new_diet = e2.selectbox(
+                            "Diet", DIET_CATEGORIES,
+                            index=DIET_CATEGORIES.index(se_diet) if se_diet in DIET_CATEGORIES else 0,
+                        )
+                        se_submitted = st.form_submit_button("Save & push to GitHub")
+                    if se_submitted:
+                        status_changed = se_new_status != se_status
+                        diet_changed = se_new_diet != se_diet
+                        if not (status_changed or diet_changed):
+                            st.info("Nothing changed.")
+                        else:
+                            errors, parts = [], []
+                            if status_changed:
+                                errors.append(save_species_status(se_sci, se_com, se_new_status))
+                                parts.append(f"status *{se_new_status}*")
+                            if diet_changed:
+                                errors.append(save_species_diet(se_sci, se_new_diet))
+                                parts.append(f"diet *{se_new_diet}*")
+                            report_save_result(next((e for e in errors if e), None),
+                                               f"Set **{se_sci}** to {' and '.join(parts)}.")
+
+        else:
+            summary = (
+                sp_all.groupby(["Com_Name", "Sci_Name"])
+                .agg(
+                    Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
+                    Diet=("Diet", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
+                    Detections=("Com_Name", "size"),
+                    Days=("date", "nunique"),
+                    First=("timestamp", "min"),
+                    Last=("timestamp", "max"),
+                    Confidence=("Confidence", "mean"),
+                )
+                .reset_index()
+            )
+            summary["Streak"] = summary["Com_Name"].map(
+                sp_all.groupby("Com_Name")["date"].apply(longest_streak)
+            )
+            summary = summary.sort_values("Detections", ascending=False).reset_index(drop=True)
+            summary_labels = (summary["Com_Name"] + "  (" + summary["Sci_Name"] + ")").tolist()
+
+            a1, a2, a3 = st.columns(3)
+            a1.metric("Species recorded", f"{len(summary):,}")
+            a2.metric("Seen on one day only", f"{int((summary['Days'] == 1).sum()):,}")
+            rec_start = sp_all["timestamp"].min()
+            a3.metric("Recording since", f"{rec_start.day} {rec_start:%b %Y}")
+
+            st.caption("Click a column heading to sort (e.g. Detections, to find the rarest), "
+                       "or click a row to open that species' profile.")
+
+            def open_species_profile():
+                rows = st.session_state["all_species_table"].selection.rows
+                if rows:
+                    st.session_state["se_species"] = summary_labels[rows[0]]
+                    st.session_state["pagetabs_species"] = "One species"
+
+            st.dataframe(
+                summary.drop(columns="Sci_Name").rename(columns={"Com_Name": "Species"}),
+                hide_index=True,
+                use_container_width=True,
+                height=min(38 * len(summary) + 40, 560),
+                on_select=open_species_profile,
+                selection_mode="single-row",
+                key="all_species_table",
+                column_config={
+                    "Detections": st.column_config.NumberColumn(format="%d"),
+                    "Days": st.column_config.NumberColumn("Days recorded", format="%d"),
+                    "First": st.column_config.DateColumn("First seen", format="D MMM YYYY"),
+                    "Last": st.column_config.DateColumn("Last seen", format="D MMM YYYY"),
+                    "Streak": st.column_config.NumberColumn(
+                        "Longest streak", format="%d days", help="Most consecutive days recorded"),
+                    "Confidence": st.column_config.NumberColumn(
+                        "Avg confidence", format="%.2f", help="Average BirdNET confidence"),
+                },
+            )
+
+            st.divider()
+            st.subheader("Phenology calendar")
+            st.caption("When each species is about through the year. Darker means more activity that month.")
+            ph1, ph2 = st.columns(2)
+            pheno_top_n = ph1.slider("Number of species", 5, 60, 25, key="pheno_top_n")
+            pheno_metric = ph2.radio("Measure", ["Days recorded", "Detections"], horizontal=True,
+                                     key="pheno_metric")
+            if pheno_metric == "Detections":
+                pheno_agg = sp_all.groupby(["Com_Name", "month"]).size()
+            else:
+                pheno_agg = sp_all.groupby(["Com_Name", "month"])["date"].nunique()
+            pheno_species = pheno_agg.groupby("Com_Name").sum().nlargest(pheno_top_n).index.tolist()
+            months_present = sorted(sp_all["month"].unique())
+            pivot = (
+                pheno_agg.unstack(fill_value=0)
+                .reindex(index=pheno_species, columns=months_present, fill_value=0)
+            )
+            fig = px.imshow(
+                pivot.values, x=[MONTH_LABELS[m] for m in months_present], y=pheno_species,
+                color_continuous_scale=HEATMAP_SCALE, aspect="auto",
+                labels={"x": "", "y": "", "color": pheno_metric},
+            )
+            fig.update_traces(hovertemplate="%{y}, %{x}: %{z}<extra></extra>")
+            fig.update_layout(height=max(360, len(pheno_species) * 22 + 60), coloraxis_showscale=False,
+                              xaxis=dict(side="top"))
+            st.plotly_chart(style_fig(fig), width="stretch")
 
 # ── Nearby Sightings ─────────────────────────────────────────────────────
 elif page == "Nearby Sightings":
@@ -4667,155 +4602,6 @@ elif page == "Nearby Sightings":
                     },
                     use_container_width=True,
                 )
-
-# ── Species Explorer ──────────────────────────────────────────────────────
-elif page == "Species Explorer":
-    st.subheader("Species Explorer")
-
-    se_species_pairs = (
-        filtered[["Com_Name", "Sci_Name"]]
-        .dropna()
-        .drop_duplicates()
-        .sort_values("Com_Name")
-        .reset_index(drop=True)
-    )
-
-    if len(se_species_pairs) == 0:
-        st.info("No species available for the current filters.")
-    else:
-        se_labels = (se_species_pairs["Com_Name"] + "  (" + se_species_pairs["Sci_Name"] + ")").tolist()
-        today_str = str(pd.Timestamp.now().date())
-        bird_of_day_idx = int(hashlib.md5(today_str.encode()).hexdigest(), 16) % len(se_labels)
-
-        chosen_label = st.selectbox("Choose a species", se_labels, index=bird_of_day_idx, key="se_species")
-        chosen_idx = se_labels.index(chosen_label)
-        se_com = se_species_pairs.iloc[chosen_idx]["Com_Name"]
-        se_sci = se_species_pairs.iloc[chosen_idx]["Sci_Name"]
-
-        # Fetch Wikipedia info — try scientific name first, fall back to common name
-        wiki = fetch_wiki_summary(se_sci)
-        if wiki is None:
-            wiki = fetch_wiki_summary(se_com)
-
-        if wiki is not None:
-            img_col, text_col = st.columns([1, 2], gap="large")
-            with img_col:
-                if wiki["thumbnail_url"]:
-                    st.image(wiki["thumbnail_url"], use_container_width=True)
-                else:
-                    st.info("No image available.")
-            with text_col:
-                st.markdown(f"### {se_com}")
-                st.markdown(f"*{se_sci}*")
-
-                _se_status = filtered.loc[filtered["Sci_Name"] == se_sci, "UK_Status"].mode()
-                _se_diet = filtered.loc[filtered["Sci_Name"] == se_sci, "Diet"].mode()
-                _se_status_val = _se_status.iloc[0] if len(_se_status) else "Unknown"
-                _se_diet_val = _se_diet.iloc[0] if len(_se_diet) else "Unclassified"
-                _stat_color = STATUS_COLORS.get(_se_status_val, "#8c9c8c")
-                _diet_color = DIET_COLORS.get(_se_diet_val, "#8c9c8c")
-                st.markdown(
-                    f'<span style="background:{_stat_color};color:#fff;padding:3px 10px;border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{_se_status_val}</span>'
-                    f'<span style="background:{_diet_color};color:#fff;padding:3px 10px;border-radius:8px;font-size:0.85rem;font-weight:600">{_se_diet_val}</span>',
-                    unsafe_allow_html=True,
-                )
-
-                st.markdown(wiki["extract"])
-                if wiki["page_url"]:
-                    st.markdown(f"[Read more on Wikipedia]({wiki['page_url']})")
-
-            if chosen_idx == bird_of_day_idx:
-                st.caption("Bird of the day — changes daily, seeded by today's date.")
-
-            first_sentence = wiki["extract"].split(". ")[0]
-            if first_sentence:
-                st.info(f"Fun fact: {first_sentence}.")
-        else:
-            st.markdown(f"### {se_com}")
-            st.markdown(f"*{se_sci}*")
-            _se_status = filtered.loc[filtered["Sci_Name"] == se_sci, "UK_Status"].mode()
-            _se_diet = filtered.loc[filtered["Sci_Name"] == se_sci, "Diet"].mode()
-            _se_status_val = _se_status.iloc[0] if len(_se_status) else "Unknown"
-            _se_diet_val = _se_diet.iloc[0] if len(_se_diet) else "Unclassified"
-            _stat_color = STATUS_COLORS.get(_se_status_val, "#8c9c8c")
-            _diet_color = DIET_COLORS.get(_se_diet_val, "#8c9c8c")
-            st.markdown(
-                f'<span style="background:{_stat_color};color:#fff;padding:3px 10px;border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{_se_status_val}</span>'
-                f'<span style="background:{_diet_color};color:#fff;padding:3px 10px;border-radius:8px;font-size:0.85rem;font-weight:600">{_se_diet_val}</span>',
-                unsafe_allow_html=True,
-            )
-            st.warning("Could not fetch information from Wikipedia.")
-
-        # Bird song from Wikimedia Commons
-        bird_audio = fetch_bird_audio(se_sci)
-        if bird_audio and bird_audio["file"]:
-            st.markdown("**Listen**")
-            st.audio(bird_audio["file"], format=bird_audio["format"])
-            st.caption(
-                f"Source: [Wikimedia Commons]({bird_audio['page']})"
-            )
-
-        # Detection summary for selected species
-        st.divider()
-        st.markdown(f"#### Detection Summary: {se_com}")
-        sp_df = filtered[filtered["Com_Name"] == se_com].copy()
-
-        if len(sp_df) == 0:
-            st.info("No detections for this species in the current filters.")
-        else:
-            sk1, sk2, sk3, sk4 = st.columns(4)
-            sk1.metric("Total Detections", f"{len(sp_df):,}")
-            sp_ts = sp_df.dropna(subset=["timestamp"])
-            if len(sp_ts) > 0:
-                sk2.metric("Last Seen", sp_ts['timestamp'].max().strftime('%Y-%m-%d'))
-                peak_hour = sp_ts["hour"].value_counts().idxmax()
-                sk3.metric("Peak Hour", f"{peak_hour}:00")
-                peak_month = sp_ts["month"].value_counts().idxmax()
-                sk4.metric("Peak Month", MONTH_LABELS.get(peak_month, str(peak_month)))
-
-        # Update species status & diet form
-        st.divider()
-        current_status = sp_df["UK_Status"].mode().iloc[0] if len(sp_df) > 0 else "Unknown"
-        current_diet = sp_df["Diet"].mode().iloc[0] if len(sp_df) > 0 else "Unclassified"
-        st.markdown(f"#### Update Status & Diet for {se_com}")
-        st.caption(f"Current status: **{current_status}** · Current diet: **{current_diet}**")
-
-        has_token = github_token() is not None
-
-        if not has_token:
-            st.info(
-                "To update species status, configure a `GITHUB_TOKEN` secret "
-                "with Contents write permission on the repo."
-            )
-        else:
-            SE_STATUSES = SPECIES_STATUSES
-            SE_DIETS = DIET_CATEGORIES
-            default_status_idx = SE_STATUSES.index(current_status) if current_status in SE_STATUSES else 0
-            default_diet_idx = SE_DIETS.index(current_diet) if current_diet in SE_DIETS else 0
-
-            with st.form("se_update_status"):
-                se_new_status = st.selectbox("Assign status", SE_STATUSES, index=default_status_idx, key="se_new_status")
-                se_new_diet = st.selectbox("Assign diet", SE_DIETS, index=default_diet_idx, key="se_new_diet")
-                se_submitted = st.form_submit_button("Save & push to GitHub")
-
-            if se_submitted:
-                status_changed = se_new_status != current_status
-                diet_changed = se_new_diet != current_diet
-                errors = []
-                if status_changed:
-                    errors.append(save_species_status(se_sci, se_com, se_new_status))
-                if diet_changed:
-                    errors.append(save_species_diet(se_sci, se_new_diet))
-                if not (status_changed or diet_changed):
-                    st.info("Nothing changed.")
-                else:
-                    parts = []
-                    if status_changed:
-                        parts.append(f"status *{se_new_status}*")
-                    if diet_changed:
-                        parts.append(f"diet *{se_new_diet}*")
-                    error = next((e for e in errors if e), None)
-                    report_save_result(error, f"Set **{se_sci}** to {' and '.join(parts)}.")
 
 # ── Birthday Easter Egg ──────────────────────────────────────────────────────
 elif page == "\U0001f382":
