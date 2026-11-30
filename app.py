@@ -185,6 +185,61 @@ st.markdown("""
     line-height: 1.2 !important;
   }
 
+  /* Daily Rhythms view switcher: styled as a full-width tab bar */
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 0 !important;
+    border-bottom: 2px solid rgba(26,36,22,0.14) !important;
+    margin-bottom: 1.25rem !important;
+  }
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label {
+    background: transparent !important;
+    border: none !important;
+    border-bottom: 4px solid transparent !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 12px 16px 12px 16px !important;
+    margin: 0 0 -2px 0 !important;
+    cursor: pointer !important;
+    align-items: flex-start !important;
+    transition: background 0.15s ease, border-color 0.15s ease !important;
+  }
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label:hover {
+    background: rgba(61,107,68,0.06) !important;
+  }
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label[data-checked="true"],
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label:has(input:checked) {
+    background: rgba(61,107,68,0.10) !important;
+    border-bottom-color: var(--accent, #3d6b44) !important;
+  }
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label p {
+    font-size: 1.12rem !important;
+    font-weight: 800 !important;
+  }
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label [data-testid="stCaptionContainer"] p,
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label small,
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label [data-testid="stWidgetLabel"] + div p {
+    font-size: 0.85rem !important;
+    font-weight: 500 !important;
+    color: var(--muted, #4a5c44) !important;
+    margin-top: 2px !important;
+  }
+  section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label:not(:has(input:checked)) p {
+    opacity: 0.78 !important;
+  }
+  @media (max-width: 700px) {
+    section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label {
+      padding: 10px 8px !important;
+    }
+    section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label p {
+      font-size: 0.98rem !important;
+    }
+    section[data-testid="stMain"] .st-key-rhythms_view [role="radiogroup"] label [data-testid="stCaptionContainer"] {
+      display: none !important;
+    }
+  }
+
   /* Plotly modebar */
   .js-plotly-plot .plotly .modebar { opacity: 0.2; }
   .js-plotly-plot:hover .plotly .modebar { opacity: 0.85; }
@@ -3311,8 +3366,15 @@ elif page == "Trends":
 
 # ── Daily Rhythms ───────────────────────────────────────────────────────────
 elif page == "Daily Rhythms":
+    RHYTHM_VIEWS = {
+        "Time of day": ("🕐", "When in the day birds are busiest"),
+        "Dawn chorus": ("🌅", "When singing starts each morning"),
+        "Weather": ("🌦️", "How temperature, rain and wind affect activity"),
+    }
     rh_view = st.radio(
-        "View", ["Time of day", "Dawn chorus", "Weather"],
+        "View", list(RHYTHM_VIEWS),
+        format_func=lambda v: f"{RHYTHM_VIEWS[v][0]}  {v}",
+        captions=[desc for _, desc in RHYTHM_VIEWS.values()],
         horizontal=True, key="rhythms_view", label_visibility="collapsed",
     )
 
