@@ -827,36 +827,6 @@ def station_has_location(db_path, db_mtime_ns, db_size):
     return row is not None
 
 
-@st.cache_data(max_entries=32)
-def detection_species_ranking(
-    db_path,
-    db_mtime_ns,
-    db_size,
-    min_conf=None,
-    species=(),
-    sci_names=None,
-    start_date=None,
-    end_date=None,
-    years=(),
-):
-    where_sql, params = sql_where_clause(
-        min_conf=min_conf,
-        species=species,
-        sci_names=sci_names,
-        start_date=start_date,
-        end_date=end_date,
-        years=years,
-    )
-    query = (
-        "SELECT Com_Name, COUNT(*) AS detection_count, MIN(rowid) AS first_row "
-        f"FROM detections{where_sql} "
-        "GROUP BY Com_Name ORDER BY detection_count DESC, first_row ASC"
-    )
-    with sqlite_connection(db_path) as conn:
-        rows = conn.execute(query, params).fetchall()
-    return tuple(row[0] for row in rows)
-
-
 def enrich_detection_data(data, species_catalog):
     source_text_columns = ["Date", "Time", "Sci_Name", "Com_Name"]
     data[source_text_columns] = data[source_text_columns].astype("string[pyarrow]")
@@ -2614,10 +2584,8 @@ st.sidebar.header("Explore")
 _pages = [
     "Garden News",
     "Trends",
-    "Community",
+    "Daily Rhythms",
     "NMDS",
-    "Dawn Chorus Overview",
-    "Weather & Activity",
     "Data Quality",
     "Records",
     "Nearby Sightings",
@@ -2809,10 +2777,6 @@ query_dated = {
     "end_date": end_date,
     "years": tuple(selected_years),
 }
-query_dated_preexclude = {
-    **query_dated,
-    "sci_names": selected_status_sci_names,
-}
 
 review_df = pd.DataFrame()
 _filtered_pre_season_month = pd.DataFrame()
@@ -2825,38 +2789,19 @@ if page == "Garden News":
     if daily_base["timestamp"].isna().any():
         daily_base = daily_base.dropna(subset=["timestamp"])
     filtered = daily_base
-elif page == "Community":
-    filtered = load_detection_rows(
+elif page == "Daily Rhythms" and st.session_state.get("tod_compare", "Nothing") != "Nothing":
+    # Month/season comparisons choose their own months, so load without the
+    # sidebar's season/month filter and apply it in pandas for the other charts
+    # (one query instead of two; the row cache only holds one result).
+    _filtered_pre_season_month = load_detection_rows(
         *db_signature,
         catalog_signature,
         **query_dated,
-        months=tuple(selected_months),
     )
-    community_comparison_active = any(
-        st.session_state.get(key, False)
-        for key in ("tod_cmp_months", "tod_cmp_seasons", "cc_cmp_months", "cc_cmp_seasons")
-    )
-    if community_comparison_active:
-        _filtered_pre_season_month = load_detection_rows(
-            *db_signature,
-            catalog_signature,
-            **query_dated_preexclude,
-        )
-    else:
-        _filtered_pre_season_month = filtered
-
-    ranking_sci_names = sci_names_for_statuses(
-        tuple(status_list),
-        ("Review Recording",) if exclude_review else (),
-    )
-    community_species_ranked = detection_species_ranking(
-        *db_signature,
-        min_conf=min_conf,
-        species=tuple(species_list),
-        sci_names=ranking_sci_names,
-        start_date=start_date,
-        end_date=end_date,
-        years=tuple(selected_years),
+    filtered = (
+        _filtered_pre_season_month[_filtered_pre_season_month["month"].isin(selected_months)]
+        if selected_months
+        else _filtered_pre_season_month
     )
     daily_base = pd.DataFrame()
 else:
@@ -3364,376 +3309,414 @@ elif page == "Trends":
         fig.update_layout(height=320)
         st.plotly_chart(style_fig(fig), width="stretch")
 
-# ── Community ──────────────────────────────────────────────────────
-elif page == "Community":
+# ── Daily Rhythms ───────────────────────────────────────────────────────────
+elif page == "Daily Rhythms":
+    rh_view = st.radio(
+        "View", ["Time of day", "Dawn chorus", "Weather"],
+        horizontal=True, key="rhythms_view", label_visibility="collapsed",
+    )
 
-    def tod_chart(data: pd.DataFrame, title: str, by_species: bool, by_status: bool):
-        """Render one Activity by Hour chart."""
-        if len(data) == 0:
-            st.warning("No data for this selection.")
-            return
-        if by_species:
-            top_sp = data["Com_Name"].value_counts().head(20).index.tolist()
-            tod_df = data[data["Com_Name"].isin(top_sp)].copy()
-            sp_hour = tod_df.groupby(["hour", "Com_Name"]).size().reset_index(name="Count")
-            sp_color_map = {
+    if rh_view == "Time of day":
+        st.subheader("Activity through the day")
+        tc1, tc2, tc3 = st.columns([1.2, 1, 1], gap="large")
+        with tc1:
+            tod_split = st.radio("Split by", ["Total", "Species", "Status"], horizontal=True, key="tod_split")
+        with tc2:
+            tod_share = st.radio(
+                "Show as", ["Per day", "% share"], horizontal=True, key="tod_show_as",
+                disabled=tod_split == "Total",
+                help="'Per day' is the average number of detections in each hour. "
+                     "'% share' shows what proportion of each hour's detections each group made up.",
+            ) == "% share"
+        with tc3:
+            tod_compare = st.selectbox("Compare", ["Nothing", "Two months", "Two seasons"], key="tod_compare")
+
+        TOD_TOP_N = 12
+        if tod_compare == "Nothing":
+            tod_base = filtered.dropna(subset=["timestamp"])
+        else:
+            # Comparisons pick their own months/seasons, so ignore the sidebar's.
+            tod_base = _filtered_pre_season_month.dropna(subset=["timestamp"])
+            if excluded_statuses:
+                tod_base = tod_base[~tod_base["UK_Status"].isin(excluded_statuses)]
+        tod_top_species = tod_base["Com_Name"].value_counts().head(TOD_TOP_N).index.tolist()
+        tod_colors = {sp: NATURE_PALETTE[i % len(NATURE_PALETTE)] for i, sp in enumerate(tod_top_species)}
+        tod_colors["Other species"] = "#c9c7bd"
+
+        def tod_chart(data, title):
+            if data.empty:
+                st.info("No detections for this selection.")
+                return
+            n_days = max(data["timestamp"].dt.date.nunique(), 1)
+            if tod_split == "Total":
+                hourly = data.groupby("hour").size().reindex(range(24), fill_value=0) / n_days
+                fig = px.bar(x=hourly.index, y=hourly.values,
+                             labels={"x": "Hour of day", "y": "Detections per day"})
+                fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
+                                  hovertemplate="%{x}:00 — %{y:.1f} per day<extra></extra>")
+            else:
+                if tod_split == "Species":
+                    group = data["Com_Name"].where(data["Com_Name"].isin(tod_top_species), "Other species")
+                    order = [sp for sp in tod_top_species if sp in set(group)] + ["Other species"]
+                    cmap, legend_title = tod_colors, "Species"
+                else:
+                    group = data["UK_Status"].astype(str)
+                    order = group.value_counts().index.tolist()
+                    cmap, legend_title = status_color_map(order), "UK status"
+                grid = (
+                    data.assign(group=group).groupby(["hour", "group"]).size()
+                    .unstack(fill_value=0).reindex(index=range(24), fill_value=0)
+                )
+                values = grid.div(grid.sum(axis=1).replace(0, np.nan), axis=0) * 100 if tod_share else grid / n_days
+                long = values.reset_index().melt(id_vars="hour", var_name="group", value_name="value").fillna(0)
+                y_label = "% of detections" if tod_share else "Detections per day"
+                fig = px.bar(long, x="hour", y="value", color="group", color_discrete_map=cmap,
+                             category_orders={"group": order},
+                             labels={"hour": "Hour of day", "value": y_label, "group": legend_title})
+                fig.update_layout(barmode="stack")
+                fig.update_traces(marker_line_width=0)
+            if title:
+                fig.update_layout(title=title)
+            fig.update_layout(xaxis=dict(dtick=2, range=[-0.5, 23.5]), height=360, bargap=0.1)
+            st.plotly_chart(style_fig(fig), width="stretch")
+
+        if tod_compare == "Two months":
+            a_col, b_col = st.columns(2, gap="large")
+            month_a = a_col.selectbox("Month A", month_names_list, index=5, key="tod_month_a")
+            month_b = b_col.selectbox("Month B", month_names_list, index=10, key="tod_month_b")
+            with a_col:
+                tod_chart(tod_base[tod_base["month_num"] == month_num_by_name[month_a]], month_a)
+            with b_col:
+                tod_chart(tod_base[tod_base["month_num"] == month_num_by_name[month_b]], month_b)
+        elif tod_compare == "Two seasons":
+            seasons_opts = ["Spring", "Summer", "Autumn", "Winter"]
+            a_col, b_col = st.columns(2, gap="large")
+            season_a = a_col.selectbox("Season A", seasons_opts, index=1, key="tod_season_a")
+            season_b = b_col.selectbox("Season B", seasons_opts, index=2, key="tod_season_b")
+            with a_col:
+                tod_chart(tod_base[tod_base["season"] == season_a], season_a)
+            with b_col:
+                tod_chart(tod_base[tod_base["season"] == season_b], season_b)
+        else:
+            tod_chart(tod_base, None)
+
+        st.divider()
+        st.subheader("Through the year")
+        st.caption("Average detections per day in each hour, by month. Shows how the active part of the day "
+                   "stretches and shrinks with the seasons.")
+        hm = filtered.dropna(subset=["timestamp"])
+        if hm.empty:
+            st.info("No detections for the current filters.")
+        else:
+            days_per_month = hm.groupby("month")["timestamp"].apply(lambda t: t.dt.date.nunique())
+            grid = (
+                hm.groupby(["month", "hour"]).size().unstack(fill_value=0)
+                .reindex(index=range(1, 13), columns=range(24), fill_value=0)
+            )
+            grid = grid.div(days_per_month.reindex(range(1, 13)), axis=0)
+            months_present = [m for m in range(1, 13) if m in days_per_month.index]
+            grid = grid.loc[months_present]
+            fig = px.imshow(
+                grid.values, x=list(range(24)), y=[MONTH_LABELS[m] for m in months_present],
+                color_continuous_scale=HEATMAP_SCALE, aspect="auto",
+                labels={"x": "Hour of day", "y": "", "color": "Per day"},
+            )
+            fig.update_traces(hovertemplate="%{y}, %{x}:00 — %{z:.1f} detections per day<extra></extra>")
+            fig.update_layout(xaxis=dict(dtick=1), height=max(260, 40 * len(months_present) + 80),
+                              coloraxis_showscale=False)
+            st.plotly_chart(style_fig(fig), width="stretch")
+
+    elif rh_view == "Dawn chorus":
+
+        # ── Dawn Chorus Tracker ──
+        st.subheader("Dawn Chorus Tracker")
+        dc_c1, dc_c2 = st.columns(2, gap="large")
+        with dc_c1:
+            dc_topn = st.slider("Top N species", 5, 20, 12, key="dc_topn")
+        with dc_c2:
+            dc_time_mode = st.radio("Time format", ["Local (GMT/BST)", "UTC"], horizontal=True, key="dc_time_mode")
+
+        dc_df = filtered.dropna(subset=["timestamp"]).copy()
+        dc_df = dc_df[(dc_df["hour"] >= 3) & (dc_df["hour"] <= 10)]
+
+        if len(dc_df) == 0:
+            st.info("No detections in the dawn window (03:00-10:00) for current filters.")
+        else:
+            top_dawn = dc_df["Com_Name"].value_counts().head(dc_topn).index.tolist()
+            dc_df = dc_df[dc_df["Com_Name"].isin(top_dawn)].copy()
+            dc_df["date"] = dc_df["timestamp"].dt.date
+
+            # Open-Meteo sunrise is in GMT (smooth). Detections are in local time.
+            # In UTC mode: convert detections local→UTC so both align with sunrise.
+            # In local mode: use raw detection hours; shift sunrise by +1 during BST.
+            use_utc = dc_time_mode == "UTC"
+            if use_utc:
+                dc_df["decimal_hour"] = to_utc_hour(dc_df["timestamp"])
+                hour_label = "Hour (UTC)"
+            else:
+                dc_df["decimal_hour"] = dc_df["timestamp"].dt.hour + dc_df["timestamp"].dt.minute / 60.0
+                hour_label = "Hour (local)"
+
+            earliest = (
+                dc_df.groupby(["date", "Com_Name"])["decimal_hour"]
+                .min()
+                .reset_index(name="Earliest_Hour")
+            )
+
+            color_map = {
                 sp: NATURE_PALETTE[i % len(NATURE_PALETTE)]
-                for i, sp in enumerate(top_sp)
+                for i, sp in enumerate(top_dawn)
             }
-            fig = px.area(
-                sp_hour, x="hour", y="Count",
+            fig = px.scatter(
+                earliest, x="date", y="Earliest_Hour",
                 color="Com_Name",
-                title=title,
-                labels={"hour": "Hour of day", "Count": "Detections", "Com_Name": "Species"},
-                category_orders={"Com_Name": top_sp},
-                color_discrete_map=sp_color_map,
+                title="Earliest Detection by Day (Dawn Window)",
+                labels={"date": "Date", "Earliest_Hour": hour_label, "Com_Name": "Species"},
+                color_discrete_map=color_map,
             )
-            fig.update_layout(xaxis=dict(dtick=1))
-            fig.update_traces(marker_line_width=0)
-            hourly = data.groupby("hour").size().reset_index(name="Count")
-            fig.add_scatter(
-                x=hourly["hour"], y=hourly["Count"],
-                mode="lines+markers",
-                line=dict(color="#1a2416", width=2.5, dash="dot"),
-                marker=dict(size=5, color="#1a2416"),
-                name="Total", showlegend=True,
+            fig.update_traces(marker=dict(size=5, opacity=0.7))
+
+            # Always show sunrise
+            w_lat = float(dc_df["Lat"].mode().iloc[0])
+            w_lon = float(dc_df["Lon"].mode().iloc[0])
+            w_start = dc_df["timestamp"].min().strftime("%Y-%m-%d")
+            w_end = dc_df["timestamp"].max().strftime("%Y-%m-%d")
+            _, sunrise_daily = fetch_weather(w_lat, w_lon, w_start, w_end)
+            if sunrise_daily is not None and "sunrise" in sunrise_daily.columns:
+                sunrise_daily = sunrise_daily.copy()
+                if use_utc:
+                    # Sunrise from Open-Meteo is already GMT/UTC
+                    sunrise_daily["sunrise_hour"] = (
+                        sunrise_daily["sunrise"].dt.hour + sunrise_daily["sunrise"].dt.minute / 60.0
+                    )
+                else:
+                    # Convert GMT sunrise to local time (add 1 hour during BST)
+                    sunrise_daily["sunrise_hour"] = sunrise_daily["sunrise"].apply(
+                        lambda t: t.replace(tzinfo=_TZ_UTC).astimezone(_TZ_LONDON)
+                    ).dt.hour + sunrise_daily["sunrise"].apply(
+                        lambda t: t.replace(tzinfo=_TZ_UTC).astimezone(_TZ_LONDON)
+                    ).dt.minute / 60.0
+                fig.add_scatter(
+                    x=sunrise_daily["date"], y=sunrise_daily["sunrise_hour"],
+                    mode="lines", line=dict(color="#c47a5a", width=2.5, dash="dash"),
+                    name="Sunrise", showlegend=True,
+                )
+
+            st.plotly_chart(style_fig(fig), width="stretch")
+
+        st.divider()
+
+        # ── First Detection vs Sunrise ──
+        st.subheader("First Detection vs Sunrise")
+
+        fds_df = filtered.dropna(subset=["timestamp"]).copy()
+        fds_df = fds_df[(fds_df["hour"] >= 3) & (fds_df["hour"] <= 10)].copy()
+
+        if len(fds_df) == 0:
+            st.info("No dawn detections (03:00-10:00) in the current filters.")
+        else:
+            fds_df["date"] = fds_df["timestamp"].dt.date
+
+            # Reuse the same time mode from the dawn chorus tracker
+            fds_utc = dc_time_mode == "UTC"
+
+            # Earliest detection per day
+            fds_earliest = (
+                fds_df.groupby("date")["timestamp"]
+                .min()
+                .reset_index(name="earliest_detection")
             )
-        elif by_status:
-            status_hour = (
-                data.groupby(["hour", "UK_Status"])
-                .size()
-                .reset_index(name="Count")
+            if fds_utc:
+                fds_earliest["earliest_hour"] = to_utc_hour(fds_earliest["earliest_detection"])
+            else:
+                fds_earliest["earliest_hour"] = (
+                    fds_earliest["earliest_detection"].dt.hour
+                    + fds_earliest["earliest_detection"].dt.minute / 60.0
+                )
+
+            # Fetch weather for sunrise data
+            fds_lat = float(fds_df["Lat"].mode().iloc[0])
+            fds_lon = float(fds_df["Lon"].mode().iloc[0])
+            fds_start = fds_df["timestamp"].min().strftime("%Y-%m-%d")
+            fds_end = fds_df["timestamp"].max().strftime("%Y-%m-%d")
+            fds_weather_hourly, fds_weather_daily = fetch_weather(fds_lat, fds_lon, fds_start, fds_end)
+
+            if fds_weather_daily is not None and "sunrise" in fds_weather_daily.columns:
+                sunrise_df = fds_weather_daily[["date", "sunrise"]].copy()
+                if fds_utc:
+                    sunrise_df["sunrise_hour"] = (
+                        sunrise_df["sunrise"].dt.hour + sunrise_df["sunrise"].dt.minute / 60.0
+                    )
+                else:
+                    _sr_local = sunrise_df["sunrise"].apply(
+                        lambda t: t.replace(tzinfo=_TZ_UTC).astimezone(_TZ_LONDON)
+                    )
+                    sunrise_df["sunrise_hour"] = _sr_local.dt.hour + _sr_local.dt.minute / 60.0
+
+                # Temperature at sunrise hour
+                sunrise_temps = []
+                for _, row in sunrise_df.iterrows():
+                    sr_row = fds_weather_daily[fds_weather_daily["date"] == row["date"]]
+                    if len(sr_row):
+                        sr_hour = int(sr_row.iloc[0]["sunrise"].hour)
+                    else:
+                        sr_hour = 6
+                    match = fds_weather_hourly[
+                        (fds_weather_hourly["date"] == row["date"]) & (fds_weather_hourly["hour"] == sr_hour)
+                    ] if fds_weather_hourly is not None else pd.DataFrame()
+                    temp = match["temperature"].iloc[0] if len(match) > 0 else None
+                    sunrise_temps.append({"date": row["date"], "sunrise_hour": row["sunrise_hour"],
+                                          "sunrise_temp": temp})
+                sunrise_temp_df = pd.DataFrame(sunrise_temps)
+
+                fds_merged = fds_earliest.merge(sunrise_temp_df, on="date", how="inner")
+                fds_merged = fds_merged.dropna(subset=["sunrise_temp"])
+
+                hour_suffix = "UTC" if fds_utc else "local"
+
+                if len(fds_merged) == 0:
+                    st.info("No matching weather data for dawn detections.")
+                else:
+                    d_l2, d_r2 = st.columns(2, gap="large")
+                    with d_l2:
+                        fig = px.scatter(
+                            fds_merged, x="sunrise_temp", y="earliest_hour",
+                            title="First Detection vs Sunrise Temperature",
+                            labels={"sunrise_temp": "Temperature at sunrise (°C)",
+                                    "earliest_hour": f"Earliest detection ({hour_suffix})"},
+                            hover_data={"date": True},
+                        )
+                        fig.update_traces(marker=dict(size=8, color=PRIMARY, opacity=0.7))
+                        if len(fds_merged) > 2:
+                            z = np.polyfit(fds_merged["sunrise_temp"], fds_merged["earliest_hour"], 1)
+                            x_range = np.linspace(fds_merged["sunrise_temp"].min(),
+                                                  fds_merged["sunrise_temp"].max(), 50)
+                            fig.add_scatter(x=x_range, y=np.polyval(z, x_range),
+                                            mode="lines", line=dict(color=TERTIARY, width=2, dash="dash"),
+                                            name="Trend", showlegend=True)
+                        st.plotly_chart(style_fig(fig), width="stretch")
+
+                    with d_r2:
+                        fig = px.scatter(
+                            fds_merged, x="sunrise_hour", y="earliest_hour",
+                            title="First Detection vs Sunrise Time",
+                            labels={"sunrise_hour": f"Sunrise ({hour_suffix})",
+                                    "earliest_hour": f"Earliest detection ({hour_suffix})"},
+                            hover_data={"date": True},
+                        )
+                        fig.update_traces(marker=dict(size=8, color=SECONDARY, opacity=0.7))
+                        # Add y=x reference line
+                        xy_range = [min(fds_merged["sunrise_hour"].min(), fds_merged["earliest_hour"].min()),
+                                    max(fds_merged["sunrise_hour"].max(), fds_merged["earliest_hour"].max())]
+                        fig.add_scatter(x=xy_range, y=xy_range,
+                                        mode="lines", line=dict(color="#1a2416", width=1, dash="dot"),
+                                        name="Sunrise = Detection", showlegend=True)
+                        st.plotly_chart(style_fig(fig), width="stretch")
+            else:
+                st.info("Could not fetch sunrise data.")
+
+    else:
+        w_df = filtered.dropna(subset=["timestamp"]).copy()
+        weather_hourly = weather_daily = None
+        if not w_df.empty:
+            weather_hourly, weather_daily = fetch_weather(
+                float(w_df["Lat"].mode().iloc[0]), float(w_df["Lon"].mode().iloc[0]),
+                w_df["timestamp"].min().strftime("%Y-%m-%d"), w_df["timestamp"].max().strftime("%Y-%m-%d"),
             )
-            cmap = status_color_map(status_hour["UK_Status"].unique())
-            fig = px.line(
-                status_hour,
-                x="hour", y="Count",
-                color="UK_Status",
-                markers=True,
-                title=title,
-                labels={"hour": "Hour of day", "Count": "Detections", "UK_Status": "UK Status"},
-                color_discrete_map=cmap,
+        if w_df.empty:
+            st.info("No detection data available for weather analysis.")
+        elif weather_daily is None:
+            st.error("Could not fetch weather data from Open-Meteo.")
+        else:
+            w_df["date"] = w_df["timestamp"].dt.date
+            daily_merged = (
+                w_df.groupby("date")
+                .agg(det_count=("Com_Name", "size"), species_count=("Com_Name", "nunique"))
+                .reset_index()
+                .merge(weather_daily, on="date", how="inner")
             )
-            fig.update_layout(xaxis=dict(dtick=1))
+            w_measure = st.radio("Measure", ["Detections", "Species"], horizontal=True, key="w_measure",
+                                 help="Compare weather with the number of detections, or with how many "
+                                      "different species were recorded, per day.")
+            m_col = "det_count" if w_measure == "Detections" else "species_count"
+            m_label = "Detections per day" if w_measure == "Detections" else "Species per day"
+            st.caption("Each comparison uses whole days: that day's weather against that day's birds.")
+
+            def with_trend(fig, x_col):
+                mask = daily_merged[x_col].notna()
+                if mask.sum() > 2:
+                    z = np.polyfit(daily_merged.loc[mask, x_col], daily_merged.loc[mask, m_col], 1)
+                    xs = np.linspace(daily_merged[x_col].min(), daily_merged[x_col].max(), 50)
+                    fig.add_scatter(x=xs, y=np.polyval(z, xs), mode="lines", name="Trend",
+                                    line=dict(color=PRIMARY, width=2, dash="dash"))
+                return fig
+
+            # ── Temperature ──
+            st.subheader("Temperature")
+            fig = px.scatter(
+                daily_merged, x="temp_max", y=m_col, color="precip_sum",
+                color_continuous_scale=[[0, "#f5f3ee"], [0.5, "#6a90b0"], [1, "#4a5c70"]],
+                labels={"temp_max": "Day's high (°C)", m_col: m_label, "precip_sum": "Rain (mm)"},
+                hover_data={"date": True},
+            )
+            fig.update_traces(marker=dict(size=8, opacity=0.7, line=dict(width=0.5, color="#1a2416")),
+                              selector=dict(mode="markers"))
+            fig.update_layout(height=360)
+            st.plotly_chart(style_fig(with_trend(fig, "temp_max")), width="stretch")
+
+            st.divider()
+
+            # ── Rain ──
+            st.subheader("Rain")
+            rain_thresh = st.slider("Count a day as rainy from (mm)", 0.0, 10.0, 1.0, 0.5, key="w_rain_thresh")
+            daily_merged["day_type"] = np.where(daily_merged["precip_sum"] >= rain_thresh, "Rainy", "Dry")
+            by_type = daily_merged.groupby("day_type")[m_col].agg(["mean", "size"])
+            r1, r2, r3, r4 = st.columns(4)
+            r1.metric("Rainy days", f"{int(by_type['size'].get('Rainy', 0)):,}")
+            r2.metric("Dry days", f"{int(by_type['size'].get('Dry', 0)):,}")
+            r3.metric(f"{w_measure} on rainy days",
+                      f"{by_type['mean'].get('Rainy', float('nan')):,.0f}" if "Rainy" in by_type.index else "—")
+            r4.metric(f"{w_measure} on dry days",
+                      f"{by_type['mean'].get('Dry', float('nan')):,.0f}" if "Dry" in by_type.index else "—")
+
+            rainy_dates = set(daily_merged.loc[daily_merged["day_type"] == "Rainy", "date"])
+            dry_dates = set(daily_merged.loc[daily_merged["day_type"] == "Dry", "date"])
+            w_df["day_type"] = np.where(w_df["date"].isin(rainy_dates), "Rainy",
+                                        np.where(w_df["date"].isin(dry_dates), "Dry", None))
+            profile = (
+                w_df.dropna(subset=["day_type"]).groupby(["day_type", "hour"]).size()
+                .unstack(fill_value=0).reindex(columns=range(24), fill_value=0)
+            )
+            profile = profile.div(
+                pd.Series({"Rainy": max(len(rainy_dates), 1), "Dry": max(len(dry_dates), 1)}).reindex(profile.index),
+                axis=0,
+            )
+            long = profile.reset_index().melt(id_vars="day_type", var_name="hour", value_name="per_day")
+            fig = px.line(long, x="hour", y="per_day", color="day_type", markers=True,
+                          color_discrete_map={"Rainy": SECONDARY, "Dry": TERTIARY},
+                          labels={"hour": "Hour of day", "per_day": "Detections per day", "day_type": ""},
+                          title="Hour by hour: rainy vs dry days")
             fig.update_traces(line=dict(width=2), marker=dict(size=5))
-        else:
-            hourly = data.groupby("hour").size().reset_index(name="Count")
-            fig = px.area(
-                hourly, x="hour", y="Count",
-                title=title,
-                labels={"hour": "Hour of day", "Count": "Detections"},
+            fig.update_layout(xaxis=dict(dtick=2), height=320)
+            st.plotly_chart(style_fig(fig), width="stretch")
+
+            st.divider()
+
+            # ── Wind ──
+            st.subheader("Wind")
+            wind_labels = ["Calm (0–10)", "Light (10–20)", "Moderate (20–30)", "Strong (30+)"]
+            daily_merged["wind_bracket"] = pd.cut(daily_merged["wind_max"], bins=[0, 10, 20, 30, 1000],
+                                                  labels=wind_labels, right=False)
+            wind_agg = (
+                daily_merged.groupby("wind_bracket", observed=True)
+                .agg(value=(m_col, "mean"), days=("date", "count")).reset_index()
             )
-            fig.update_traces(
-                line=dict(color=PRIMARY, width=2),
-                fillcolor="rgba(61,107,68,0.14)",
-                marker=dict(size=5, color=PRIMARY),
-                mode="lines+markers",
-            )
-            fig.update_layout(xaxis=dict(dtick=1))
-        st.plotly_chart(style_fig(fig), width="stretch")
-
-    # Controls row
-    def _tod_on_months():
-        if st.session_state.get("tod_cmp_months"):
-            st.session_state["tod_cmp_seasons"] = False
-
-    def _tod_on_seasons():
-        if st.session_state.get("tod_cmp_seasons"):
-            st.session_state["tod_cmp_months"] = False
-
-    def _tod_on_species():
-        if st.session_state.get("tod_by_species"):
-            st.session_state["tod_by_status"] = False
-
-    def _tod_on_status():
-        if st.session_state.get("tod_by_status"):
-            st.session_state["tod_by_species"] = False
-
-    tc1, tc2, tc3, tc4 = st.columns(4, gap="large")
-    with tc1:
-        show_by_species = st.checkbox("Show by species", value=False, key="tod_by_species", on_change=_tod_on_species)
-    with tc2:
-        show_by_status = st.checkbox("Show by status", value=False, key="tod_by_status", on_change=_tod_on_status)
-    with tc3:
-        tod_cmp_months = st.checkbox("Compare two months", value=False, key="tod_cmp_months", on_change=_tod_on_months)
-    with tc4:
-        tod_cmp_seasons = st.checkbox("Compare two seasons", value=False, key="tod_cmp_seasons", on_change=_tod_on_seasons)
-
-    years_label  = "All years" if year_mode == "All years" else ", ".join(map(str, selected_years))
-    season_label = "All seasons" if selected_season == "All" else selected_season
-    month_label  = "All months" if month_mode == "All months" else chosen_month
-
-    if tod_cmp_months:
-        _tod_base = _filtered_pre_season_month.dropna(subset=["timestamp"])
-        if exclude_review:
-            _tod_base = _tod_base[_tod_base["UK_Status"] != "Review Recording"]
-        left, right = st.columns(2, gap="large")
-        with left:
-            tod_ma = st.selectbox("Month A", month_names_list, index=5, key="tod_month_a")
-        with right:
-            tod_mb = st.selectbox("Month B", month_names_list, index=6, key="tod_month_b")
-
-        _cmp = _tod_base.copy()
-        if selected_season != "All":
-            _cmp = _cmp[_cmp["season"] == selected_season].copy()
-
-        l, r = st.columns(2, gap="large")
-        with l:
-            tod_chart(_cmp[_cmp["month_num"] == month_num_by_name[tod_ma]],
-                      f"{tod_ma} · {years_label} · {season_label}", show_by_species, show_by_status)
-        with r:
-            tod_chart(_cmp[_cmp["month_num"] == month_num_by_name[tod_mb]],
-                      f"{tod_mb} · {years_label} · {season_label}", show_by_species, show_by_status)
-
-    elif tod_cmp_seasons:
-        _tod_base = _filtered_pre_season_month.dropna(subset=["timestamp"])
-        if exclude_review:
-            _tod_base = _tod_base[_tod_base["UK_Status"] != "Review Recording"]
-        seasons_opts = ["Spring", "Summer", "Autumn", "Winter"]
-        left, right = st.columns(2, gap="large")
-        with left:
-            tod_sa = st.selectbox("Season A", seasons_opts, index=0, key="tod_season_a")
-        with right:
-            tod_sb = st.selectbox("Season B", seasons_opts, index=1, key="tod_season_b")
-
-        _cmp = _tod_base.copy()
-        if month_mode == "Choose month" and chosen_month:
-            _cmp = _cmp[_cmp["month_num"] == month_num_by_name[chosen_month]].copy()
-
-        l, r = st.columns(2, gap="large")
-        with l:
-            tod_chart(_cmp[_cmp["season"] == tod_sa],
-                      f"{tod_sa} · {years_label} · {month_label}", show_by_species, show_by_status)
-        with r:
-            tod_chart(_cmp[_cmp["season"] == tod_sb],
-                      f"{tod_sb} · {years_label} · {month_label}", show_by_species, show_by_status)
-
-    else:
-        tod_chart(filtered, f"Activity by Hour · {month_label} · {years_label} · {season_label}",
-                  show_by_species, show_by_status)
-
-    st.divider()
-
-    # ── Heatmap ──
-    st.subheader("Activity Heatmap")
-
-    heatmap_data = (
-        filtered.groupby(["month", "hour"])
-        .size()
-        .reset_index(name="Count")
-    )
-    # Pivot to a full 12×24 grid so every month gets its own row
-    heatmap_pivot = heatmap_data.pivot(index="month", columns="hour", values="Count").fillna(0)
-    heatmap_pivot = heatmap_pivot.reindex(index=range(1, 13), columns=range(24), fill_value=0)
-
-    fig = px.imshow(
-        heatmap_pivot.values,
-        x=list(range(24)),
-        y=list(MONTH_LABELS.values()),
-        title="Activity Heatmap · Hour vs Month",
-        color_continuous_scale=HEATMAP_SCALE,
-        labels={"x": "Hour of day", "y": "Month", "color": "Detections"},
-        aspect="auto",
-    )
-    fig.update_layout(
-        xaxis=dict(dtick=1),
-        yaxis=dict(dtick=1),
-        coloraxis_colorbar=dict(
-            title="Detections",
-            tickfont=dict(size=11, color="#4a5c44"),
-            title_font=dict(size=12, color="#4a5c44"),
-            thickness=14,
-        ),
-    )
-    st.plotly_chart(style_fig(fig), width="stretch")
-
-    st.divider()
-
-    st.subheader("Community Composition by Hour (Top 20 species, %)")
-
-    comp_df = filtered.dropna(subset=["timestamp"]).copy()
-
-    # Build the colour map from SQL-ranked pre-season/month data so compare
-    # modes retain stable species colours without another full DataFrame copy.
-    _species_ranked = list(community_species_ranked)
-    species_color_map = {
-        sp: NATURE_PALETTE[i % len(NATURE_PALETTE)]
-        for i, sp in enumerate(_species_ranked)
-    }
-
-    seasons_list = ["Spring", "Summer", "Autumn", "Winter"]
-
-    # Mutually exclusive checkboxes: toggling one clears the other via callbacks
-    # that fire before the next render, avoiding Streamlit's "can't set widget
-    # state after creation" error.
-    def _on_months_change():
-        if st.session_state.get("cc_cmp_months"):
-            st.session_state["cc_cmp_seasons"] = False
-
-    def _on_seasons_change():
-        if st.session_state.get("cc_cmp_seasons"):
-            st.session_state["cc_cmp_months"] = False
-
-    c_cmp_m, c_cmp_s = st.columns(2, gap="large")
-    with c_cmp_m:
-        compare_months = st.checkbox(
-            "Compare two months", value=False,
-            key="cc_cmp_months", on_change=_on_months_change,
-        )
-    with c_cmp_s:
-        compare_seasons = st.checkbox(
-            "Compare two seasons", value=False,
-            key="cc_cmp_seasons", on_change=_on_seasons_change,
-        )
-
-    def composition_plot(df_in: pd.DataFrame, title: str):
-        if len(df_in) == 0:
-            st.warning("No data for this selection.")
-            return
-
-        top_species = df_in["Com_Name"].value_counts().head(20).index.tolist()
-        df_in = df_in[df_in["Com_Name"].isin(top_species)].copy()
-
-        comp_hour = (
-            df_in.groupby(["hour", "Com_Name"])
-            .size()
-            .reset_index(name="Count")
-        )
-        comp_hour["Percent"] = (
-            comp_hour.groupby("hour")["Count"]
-            .transform(lambda x: (x / x.sum()) * 100)
-        )
-
-        color_map = {
-            sp: species_color_map.get(sp, NATURE_PALETTE[i % len(NATURE_PALETTE)])
-            for i, sp in enumerate(top_species)
-        }
-
-        fig = px.bar(
-            comp_hour,
-            x="hour", y="Percent",
-            color="Com_Name",
-            title=title,
-            labels={"hour": "Hour of day", "Percent": "% of detections", "Com_Name": "Species"},
-            category_orders={"Com_Name": top_species},
-            color_discrete_map=color_map,
-        )
-        fig.update_layout(barmode="stack", xaxis=dict(dtick=1))
-        fig.update_traces(marker_line_width=0)
-        st.plotly_chart(style_fig(fig), width="stretch")
-
-    # Build label parts from global sidebar state
-    years_label  = "All years" if year_mode == "All years" else ", ".join(map(str, selected_years))
-    season_label = "All seasons" if selected_season == "All" else selected_season
-    month_label  = "All months" if month_mode == "All months" else chosen_month
-
-    if compare_months:
-        _comp_base = _filtered_pre_season_month.dropna(subset=["timestamp"])
-        if exclude_review:
-            _comp_base = _comp_base[_comp_base["UK_Status"] != "Review Recording"]
-        left, right = st.columns(2, gap="large")
-        with left:
-            month_a = st.selectbox("Month A", month_names_list, index=5, key="cc_month_a")
-        with right:
-            month_b = st.selectbox("Month B", month_names_list, index=6, key="cc_month_b")
-
-        # Apply global season filter but override month
-        _cmp_df = _comp_base.copy()
-        if selected_season != "All":
-            _cmp_df = _cmp_df[_cmp_df["season"] == selected_season].copy()
-
-        df_a = _cmp_df[_cmp_df["month_num"] == month_num_by_name[month_a]].copy()
-        df_b = _cmp_df[_cmp_df["month_num"] == month_num_by_name[month_b]].copy()
-
-        l, r = st.columns(2, gap="large")
-        with l:
-            composition_plot(df_a, f"{month_a} · {years_label} · {season_label}")
-        with r:
-            composition_plot(df_b, f"{month_b} · {years_label} · {season_label}")
-
-    elif compare_seasons:
-        _comp_base = _filtered_pre_season_month.dropna(subset=["timestamp"])
-        if exclude_review:
-            _comp_base = _comp_base[_comp_base["UK_Status"] != "Review Recording"]
-        left, right = st.columns(2, gap="large")
-        with left:
-            season_a = st.selectbox("Season A", seasons_list, index=0, key="cc_season_a")
-        with right:
-            season_b = st.selectbox("Season B", seasons_list, index=1, key="cc_season_b")
-
-        # Apply global month filter but override season
-        _cmp_df = _comp_base.copy()
-        if month_mode == "Choose month" and chosen_month:
-            _cmp_df = _cmp_df[_cmp_df["month_num"] == month_num_by_name[chosen_month]].copy()
-
-        df_a = _cmp_df[_cmp_df["season"] == season_a].copy()
-        df_b = _cmp_df[_cmp_df["season"] == season_b].copy()
-
-        l, r = st.columns(2, gap="large")
-        with l:
-            composition_plot(df_a, f"{season_a} · {years_label} · {month_label}")
-        with r:
-            composition_plot(df_b, f"{season_b} · {years_label} · {month_label}")
-
-    elif len(comp_df) == 0:
-        st.info("No data available for the selected filters.")
-    else:
-        composition_plot(comp_df, f"{month_label} · {years_label} · {season_label}")
-
-    st.divider()
-
-    # ── Species Co-occurrence ──
-    st.subheader("Species Co-occurrence")
-
-    co_topn = st.slider("Top N species", 5, 20, 15, key="co_topn")
-    co_unit = st.radio("Co-occurrence unit", ["Day", "Hour"], horizontal=True, key="co_unit")
-
-    co_df = filtered.dropna(subset=["timestamp"]).copy()
-
-    if len(co_df) == 0:
-        st.info("No data available for co-occurrence analysis.")
-    else:
-        top_co = co_df["Com_Name"].value_counts().head(co_topn).index.tolist()
-        co_df = co_df[co_df["Com_Name"].isin(top_co)].copy()
-
-        if co_unit == "Day":
-            co_df["unit"] = co_df["timestamp"].dt.date.astype(str)
-        else:
-            co_df["unit"] = co_df["timestamp"].dt.strftime("%Y-%m-%d-%H")
-
-        presence = co_df.groupby(["unit", "Com_Name"]).size().unstack(fill_value=0)
-        presence = (presence > 0).astype(int)
-        # Ensure all top species are columns
-        for sp in top_co:
-            if sp not in presence.columns:
-                presence[sp] = 0
-        presence = presence[top_co]
-
-        dot = presence.T.values @ presence.values  # species x species
-        counts = presence.sum(axis=0).values
-        min_counts = np.minimum(counts[:, None], counts[None, :])
-        min_counts[min_counts == 0] = 1  # avoid division by zero
-        norm_co = dot / min_counts
-        np.fill_diagonal(norm_co, 0)
-
-        fig = px.imshow(
-            norm_co,
-            x=top_co, y=top_co,
-            title=f"Species Co-occurrence (normalised, by {co_unit.lower()})",
-            color_continuous_scale=HEATMAP_SCALE,
-            labels={"color": "Co-occurrence"},
-            aspect="auto",
-        )
-        fig.update_layout(
-            coloraxis_colorbar=dict(
-                title="Co-occurrence",
-                tickfont=dict(size=11, color="#4a5c44"),
-                title_font=dict(size=12, color="#4a5c44"),
-                thickness=14,
-            ),
-        )
-        st.plotly_chart(style_fig(fig), width="stretch")
-
+            fig = px.bar(wind_agg, x="wind_bracket", y="value", text="days",
+                         labels={"wind_bracket": "Day's strongest wind (km/h)", "value": m_label})
+            fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
+                              texttemplate="%{text} days", textposition="outside")
+            fig.update_layout(height=320)
+            st.plotly_chart(style_fig(fig), width="stretch")
 
 # ── NMDS ──────────────────────────────────────────────────────────────────
 elif page == "NMDS":
@@ -3938,439 +3921,59 @@ elif page == "NMDS":
             "Excellent < 0.05, Good < 0.1, Fair < 0.2, Poor ≥ 0.2."
         )
 
-# ── Dawn Chorus Overview ──────────────────────────────────────────────────
-elif page == "Dawn Chorus Overview":
-
-    # ── Dawn Chorus Tracker ──
-    st.subheader("Dawn Chorus Tracker")
-    dc_c1, dc_c2 = st.columns(2, gap="large")
-    with dc_c1:
-        dc_topn = st.slider("Top N species", 5, 20, 12, key="dc_topn")
-    with dc_c2:
-        dc_time_mode = st.radio("Time format", ["Local (GMT/BST)", "UTC"], horizontal=True, key="dc_time_mode")
-
-    dc_df = filtered.dropna(subset=["timestamp"]).copy()
-    dc_df = dc_df[(dc_df["hour"] >= 3) & (dc_df["hour"] <= 10)]
-
-    if len(dc_df) == 0:
-        st.info("No detections in the dawn window (03:00-10:00) for current filters.")
-    else:
-        top_dawn = dc_df["Com_Name"].value_counts().head(dc_topn).index.tolist()
-        dc_df = dc_df[dc_df["Com_Name"].isin(top_dawn)].copy()
-        dc_df["date"] = dc_df["timestamp"].dt.date
-
-        # Open-Meteo sunrise is in GMT (smooth). Detections are in local time.
-        # In UTC mode: convert detections local→UTC so both align with sunrise.
-        # In local mode: use raw detection hours; shift sunrise by +1 during BST.
-        use_utc = dc_time_mode == "UTC"
-        if use_utc:
-            dc_df["decimal_hour"] = to_utc_hour(dc_df["timestamp"])
-            hour_label = "Hour (UTC)"
-        else:
-            dc_df["decimal_hour"] = dc_df["timestamp"].dt.hour + dc_df["timestamp"].dt.minute / 60.0
-            hour_label = "Hour (local)"
-
-        earliest = (
-            dc_df.groupby(["date", "Com_Name"])["decimal_hour"]
-            .min()
-            .reset_index(name="Earliest_Hour")
-        )
-
-        color_map = {
-            sp: NATURE_PALETTE[i % len(NATURE_PALETTE)]
-            for i, sp in enumerate(top_dawn)
-        }
-        fig = px.scatter(
-            earliest, x="date", y="Earliest_Hour",
-            color="Com_Name",
-            title="Earliest Detection by Day (Dawn Window)",
-            labels={"date": "Date", "Earliest_Hour": hour_label, "Com_Name": "Species"},
-            color_discrete_map=color_map,
-        )
-        fig.update_traces(marker=dict(size=5, opacity=0.7))
-
-        # Always show sunrise
-        w_lat = float(dc_df["Lat"].mode().iloc[0])
-        w_lon = float(dc_df["Lon"].mode().iloc[0])
-        w_start = dc_df["timestamp"].min().strftime("%Y-%m-%d")
-        w_end = dc_df["timestamp"].max().strftime("%Y-%m-%d")
-        _, sunrise_daily = fetch_weather(w_lat, w_lon, w_start, w_end)
-        if sunrise_daily is not None and "sunrise" in sunrise_daily.columns:
-            sunrise_daily = sunrise_daily.copy()
-            if use_utc:
-                # Sunrise from Open-Meteo is already GMT/UTC
-                sunrise_daily["sunrise_hour"] = (
-                    sunrise_daily["sunrise"].dt.hour + sunrise_daily["sunrise"].dt.minute / 60.0
-                )
-            else:
-                # Convert GMT sunrise to local time (add 1 hour during BST)
-                sunrise_daily["sunrise_hour"] = sunrise_daily["sunrise"].apply(
-                    lambda t: t.replace(tzinfo=_TZ_UTC).astimezone(_TZ_LONDON)
-                ).dt.hour + sunrise_daily["sunrise"].apply(
-                    lambda t: t.replace(tzinfo=_TZ_UTC).astimezone(_TZ_LONDON)
-                ).dt.minute / 60.0
-            fig.add_scatter(
-                x=sunrise_daily["date"], y=sunrise_daily["sunrise_hour"],
-                mode="lines", line=dict(color="#c47a5a", width=2.5, dash="dash"),
-                name="Sunrise", showlegend=True,
-            )
-
-        st.plotly_chart(style_fig(fig), width="stretch")
-
     st.divider()
 
-    # ── First Detection vs Sunrise ──
-    st.subheader("First Detection vs Sunrise")
+    # ── Species Co-occurrence ──
+    st.subheader("Species Co-occurrence")
 
-    fds_df = filtered.dropna(subset=["timestamp"]).copy()
-    fds_df = fds_df[(fds_df["hour"] >= 3) & (fds_df["hour"] <= 10)].copy()
+    co_topn = st.slider("Top N species", 5, 20, 15, key="co_topn")
+    co_unit = st.radio("Co-occurrence unit", ["Day", "Hour"], horizontal=True, key="co_unit")
 
-    if len(fds_df) == 0:
-        st.info("No dawn detections (03:00-10:00) in the current filters.")
+    co_df = filtered.dropna(subset=["timestamp"]).copy()
+
+    if len(co_df) == 0:
+        st.info("No data available for co-occurrence analysis.")
     else:
-        fds_df["date"] = fds_df["timestamp"].dt.date
+        top_co = co_df["Com_Name"].value_counts().head(co_topn).index.tolist()
+        co_df = co_df[co_df["Com_Name"].isin(top_co)].copy()
 
-        # Reuse the same time mode from the dawn chorus tracker
-        fds_utc = dc_time_mode == "UTC"
+        if co_unit == "Day":
+            co_df["unit"] = co_df["timestamp"].dt.date.astype(str)
+        else:
+            co_df["unit"] = co_df["timestamp"].dt.strftime("%Y-%m-%d-%H")
 
-        # Earliest detection per day
-        fds_earliest = (
-            fds_df.groupby("date")["timestamp"]
-            .min()
-            .reset_index(name="earliest_detection")
+        presence = co_df.groupby(["unit", "Com_Name"]).size().unstack(fill_value=0)
+        presence = (presence > 0).astype(int)
+        # Ensure all top species are columns
+        for sp in top_co:
+            if sp not in presence.columns:
+                presence[sp] = 0
+        presence = presence[top_co]
+
+        dot = presence.T.values @ presence.values  # species x species
+        counts = presence.sum(axis=0).values
+        min_counts = np.minimum(counts[:, None], counts[None, :])
+        min_counts[min_counts == 0] = 1  # avoid division by zero
+        norm_co = dot / min_counts
+        np.fill_diagonal(norm_co, 0)
+
+        fig = px.imshow(
+            norm_co,
+            x=top_co, y=top_co,
+            title=f"Species Co-occurrence (normalised, by {co_unit.lower()})",
+            color_continuous_scale=HEATMAP_SCALE,
+            labels={"color": "Co-occurrence"},
+            aspect="auto",
         )
-        if fds_utc:
-            fds_earliest["earliest_hour"] = to_utc_hour(fds_earliest["earliest_detection"])
-        else:
-            fds_earliest["earliest_hour"] = (
-                fds_earliest["earliest_detection"].dt.hour
-                + fds_earliest["earliest_detection"].dt.minute / 60.0
-            )
-
-        # Fetch weather for sunrise data
-        fds_lat = float(fds_df["Lat"].mode().iloc[0])
-        fds_lon = float(fds_df["Lon"].mode().iloc[0])
-        fds_start = fds_df["timestamp"].min().strftime("%Y-%m-%d")
-        fds_end = fds_df["timestamp"].max().strftime("%Y-%m-%d")
-        fds_weather_hourly, fds_weather_daily = fetch_weather(fds_lat, fds_lon, fds_start, fds_end)
-
-        if fds_weather_daily is not None and "sunrise" in fds_weather_daily.columns:
-            sunrise_df = fds_weather_daily[["date", "sunrise"]].copy()
-            if fds_utc:
-                sunrise_df["sunrise_hour"] = (
-                    sunrise_df["sunrise"].dt.hour + sunrise_df["sunrise"].dt.minute / 60.0
-                )
-            else:
-                _sr_local = sunrise_df["sunrise"].apply(
-                    lambda t: t.replace(tzinfo=_TZ_UTC).astimezone(_TZ_LONDON)
-                )
-                sunrise_df["sunrise_hour"] = _sr_local.dt.hour + _sr_local.dt.minute / 60.0
-
-            # Temperature at sunrise hour
-            sunrise_temps = []
-            for _, row in sunrise_df.iterrows():
-                sr_row = fds_weather_daily[fds_weather_daily["date"] == row["date"]]
-                if len(sr_row):
-                    sr_hour = int(sr_row.iloc[0]["sunrise"].hour)
-                else:
-                    sr_hour = 6
-                match = fds_weather_hourly[
-                    (fds_weather_hourly["date"] == row["date"]) & (fds_weather_hourly["hour"] == sr_hour)
-                ] if fds_weather_hourly is not None else pd.DataFrame()
-                temp = match["temperature"].iloc[0] if len(match) > 0 else None
-                sunrise_temps.append({"date": row["date"], "sunrise_hour": row["sunrise_hour"],
-                                      "sunrise_temp": temp})
-            sunrise_temp_df = pd.DataFrame(sunrise_temps)
-
-            fds_merged = fds_earliest.merge(sunrise_temp_df, on="date", how="inner")
-            fds_merged = fds_merged.dropna(subset=["sunrise_temp"])
-
-            hour_suffix = "UTC" if fds_utc else "local"
-
-            if len(fds_merged) == 0:
-                st.info("No matching weather data for dawn detections.")
-            else:
-                d_l2, d_r2 = st.columns(2, gap="large")
-                with d_l2:
-                    fig = px.scatter(
-                        fds_merged, x="sunrise_temp", y="earliest_hour",
-                        title="First Detection vs Sunrise Temperature",
-                        labels={"sunrise_temp": "Temperature at sunrise (°C)",
-                                "earliest_hour": f"Earliest detection ({hour_suffix})"},
-                        hover_data={"date": True},
-                    )
-                    fig.update_traces(marker=dict(size=8, color=PRIMARY, opacity=0.7))
-                    if len(fds_merged) > 2:
-                        z = np.polyfit(fds_merged["sunrise_temp"], fds_merged["earliest_hour"], 1)
-                        x_range = np.linspace(fds_merged["sunrise_temp"].min(),
-                                              fds_merged["sunrise_temp"].max(), 50)
-                        fig.add_scatter(x=x_range, y=np.polyval(z, x_range),
-                                        mode="lines", line=dict(color=TERTIARY, width=2, dash="dash"),
-                                        name="Trend", showlegend=True)
-                    st.plotly_chart(style_fig(fig), width="stretch")
-
-                with d_r2:
-                    fig = px.scatter(
-                        fds_merged, x="sunrise_hour", y="earliest_hour",
-                        title="First Detection vs Sunrise Time",
-                        labels={"sunrise_hour": f"Sunrise ({hour_suffix})",
-                                "earliest_hour": f"Earliest detection ({hour_suffix})"},
-                        hover_data={"date": True},
-                    )
-                    fig.update_traces(marker=dict(size=8, color=SECONDARY, opacity=0.7))
-                    # Add y=x reference line
-                    xy_range = [min(fds_merged["sunrise_hour"].min(), fds_merged["earliest_hour"].min()),
-                                max(fds_merged["sunrise_hour"].max(), fds_merged["earliest_hour"].max())]
-                    fig.add_scatter(x=xy_range, y=xy_range,
-                                    mode="lines", line=dict(color="#1a2416", width=1, dash="dot"),
-                                    name="Sunrise = Detection", showlegend=True)
-                    st.plotly_chart(style_fig(fig), width="stretch")
-        else:
-            st.info("Could not fetch sunrise data.")
-
-# ── Weather & Activity ──────────────────────────────────────────────────────
-elif page == "Weather & Activity":
-
-    w_df = filtered.dropna(subset=["timestamp"]).copy()
-
-    if len(w_df) == 0:
-        st.info("No detection data available for weather analysis.")
-    else:
-        # Get location and date range from the data
-        w_lat = float(w_df["Lat"].mode().iloc[0])
-        w_lon = float(w_df["Lon"].mode().iloc[0])
-        w_start = w_df["timestamp"].min().strftime("%Y-%m-%d")
-        w_end = w_df["timestamp"].max().strftime("%Y-%m-%d")
-
-        weather_hourly, weather_daily = fetch_weather(w_lat, w_lon, w_start, w_end)
-
-        if weather_hourly is None or weather_daily is None:
-            st.error("Could not fetch weather data from Open-Meteo.")
-        else:
-            # ── Prepare merged datasets ──
-            w_df["date"] = w_df["timestamp"].dt.date
-            w_df["hour"] = w_df["timestamp"].dt.hour
-
-            # Daily detection counts
-            daily_det = w_df.groupby("date").agg(
-                det_count=("Com_Name", "size"),
-                species_count=("Com_Name", "nunique"),
-            ).reset_index()
-            daily_merged = daily_det.merge(weather_daily, on="date", how="inner")
-
-            # Hourly detection counts
-            hourly_det = w_df.groupby(["date", "hour"]).size().reset_index(name="det_count")
-            hourly_merged = hourly_det.merge(weather_hourly, on=["date", "hour"], how="inner")
-
-            # ── 1. Detections vs Temperature ──
-            st.subheader("Detections vs Temperature")
-
-            fig = px.scatter(
-                daily_merged, x="temp_max", y="det_count",
-                color="precip_sum",
-                color_continuous_scale=[[0, "#f5f3ee"], [0.5, "#6a90b0"], [1, "#4a5c70"]],
-                title="Daily Detections vs Max Temperature",
-                labels={"temp_max": "Max temperature (°C)", "det_count": "Detections",
-                        "precip_sum": "Rainfall (mm)"},
-                hover_data={"date": True},
-            )
-            fig.update_traces(marker=dict(size=8, opacity=0.7, line=dict(width=0.5, color="#1a2416")))
-            # Add trendline manually
-            if len(daily_merged) > 2:
-                z = np.polyfit(daily_merged["temp_max"].dropna(), daily_merged.loc[daily_merged["temp_max"].notna(), "det_count"], 1)
-                x_range = np.linspace(daily_merged["temp_max"].min(), daily_merged["temp_max"].max(), 50)
-                fig.add_scatter(x=x_range, y=np.polyval(z, x_range),
-                                mode="lines", line=dict(color=PRIMARY, width=2, dash="dash"),
-                                name="Trend", showlegend=True)
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-            st.divider()
-
-            # ── 2. Rainy vs Dry Days ──
-            st.subheader("Rainy vs Dry Days")
-
-            # Merge hourly weather with hourly detections for activity profile
-            rain_thresh = st.slider("Rain threshold (mm/day)", 0.0, 10.0, 1.0, key="w_rain_thresh")
-
-            rain_days = set(weather_daily[weather_daily["precip_sum"] >= rain_thresh]["date"].tolist())
-            w_df["day_type"] = w_df["date"].apply(lambda d: "Rainy" if d in rain_days else "Dry")
-
-            rain_profile = w_df.groupby(["hour", "day_type"]).size().reset_index(name="Count")
-            # Normalise by number of days of each type
-            n_rain = max(len(rain_days & set(w_df["date"].unique())), 1)
-            n_dry = max(len(set(w_df["date"].unique()) - rain_days), 1)
-            rain_profile["Avg_Detections"] = rain_profile.apply(
-                lambda r: r["Count"] / n_rain if r["day_type"] == "Rainy" else r["Count"] / n_dry,
-                axis=1,
-            )
-
-            fig = px.line(
-                rain_profile, x="hour", y="Avg_Detections", color="day_type",
-                title=f"Average Hourly Activity: Rainy vs Dry Days (threshold: {rain_thresh}mm)",
-                labels={"hour": "Hour of day", "Avg_Detections": "Avg detections per day",
-                        "day_type": "Day type"},
-                color_discrete_map={"Rainy": SECONDARY, "Dry": TERTIARY},
-                markers=True,
-            )
-            fig.update_traces(line=dict(width=2), marker=dict(size=5))
-            fig.update_layout(xaxis=dict(dtick=1))
-
-            # Add KPI cards
-            r_k1, r_k2, r_k3 = st.columns(3)
-            r_k1.metric("Rainy days", f"{n_rain}")
-            r_k2.metric("Dry days", f"{n_dry}")
-            avg_rain_det = daily_merged[daily_merged["date"].isin(rain_days)]["det_count"].mean()
-            avg_dry_det = daily_merged[~daily_merged["date"].isin(rain_days)]["det_count"].mean()
-            r_k3.metric("Avg detections",
-                        f"Rainy: {avg_rain_det:.0f}" if pd.notna(avg_rain_det) else "—",
-                        f"Dry: {avg_dry_det:.0f}" if pd.notna(avg_dry_det) else None)
-
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-            st.divider()
-
-            # ── 3. Wind Speed Impact ──
-            st.subheader("Wind Speed Impact")
-
-            wind_bins = [0, 10, 20, 30, 100]
-            wind_labels = ["Calm (0-10)", "Light (10-20)", "Moderate (20-30)", "Strong (30+)"]
-            daily_merged["wind_bracket"] = pd.cut(
-                daily_merged["wind_max"], bins=wind_bins, labels=wind_labels, right=False,
-            )
-
-            wind_agg = daily_merged.groupby("wind_bracket", observed=True).agg(
-                avg_det=("det_count", "mean"),
-                avg_species=("species_count", "mean"),
-                day_count=("date", "count"),
-            ).reset_index()
-
-            w_l, w_r = st.columns(2, gap="large")
-            with w_l:
-                fig = px.bar(
-                    wind_agg, x="wind_bracket", y="avg_det",
-                    title="Avg Daily Detections by Wind Speed",
-                    labels={"wind_bracket": "Wind speed (km/h)", "avg_det": "Avg detections"},
-                    text="day_count",
-                )
-                fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
-                                  texttemplate="%{text} days", textposition="outside")
-                st.plotly_chart(style_fig(fig), width="stretch")
-
-            with w_r:
-                fig = px.bar(
-                    wind_agg, x="wind_bracket", y="avg_species",
-                    title="Avg Species Richness by Wind Speed",
-                    labels={"wind_bracket": "Wind speed (km/h)", "avg_species": "Avg unique species"},
-                    text="day_count",
-                )
-                fig.update_traces(marker_color=SECONDARY, marker_line_width=0,
-                                  texttemplate="%{text} days", textposition="outside")
-                st.plotly_chart(style_fig(fig), width="stretch")
-
-            st.divider()
-
-            # ── 4. Weather Overlay on Monthly Trends ──
-            st.subheader("Monthly Trends with Weather")
-
-            daily_merged["month"] = pd.to_datetime(daily_merged["date"]).dt.month
-            monthly_weather = daily_merged.groupby("month").agg(
-                total_det=("det_count", "sum"),
-                avg_temp=("temp_max", "mean"),
-                total_rain=("precip_sum", "sum"),
-            ).reset_index()
-
-            fig = make_subplots(specs=[[{"secondary_y": True}]])
-            fig.add_trace(
-                go.Bar(x=monthly_weather["month"], y=monthly_weather["total_det"],
-                       name="Detections", marker_color=PRIMARY, opacity=0.7),
-                secondary_y=False,
-            )
-            fig.add_trace(
-                go.Scatter(x=monthly_weather["month"], y=monthly_weather["avg_temp"],
-                           name="Avg max temp (°C)", mode="lines+markers",
-                           line=dict(color="#c47a5a", width=2.5),
-                           marker=dict(size=7, color="#c47a5a")),
-                secondary_y=True,
-            )
-            fig.update_layout(
-                title="Monthly Detections & Temperature",
-                xaxis=dict(dtick=1, tickmode="array",
-                           tickvals=list(MONTH_LABELS.keys()),
-                           ticktext=list(MONTH_LABELS.values())),
-                legend=dict(x=0.01, y=0.99),
-            )
-            fig.update_yaxes(title_text="Detections", secondary_y=False)
-            fig.update_yaxes(title_text="Temperature (°C)", secondary_y=True)
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-            # Rainfall overlay
-            fig2 = make_subplots(specs=[[{"secondary_y": True}]])
-            fig2.add_trace(
-                go.Bar(x=monthly_weather["month"], y=monthly_weather["total_det"],
-                       name="Detections", marker_color=PRIMARY, opacity=0.7,
-                       offsetgroup=0),
-                secondary_y=False,
-            )
-            fig2.add_trace(
-                go.Bar(x=monthly_weather["month"], y=monthly_weather["total_rain"],
-                       name="Total rainfall (mm)", marker_color=SECONDARY, opacity=0.7,
-                       offsetgroup=1),
-                secondary_y=True,
-            )
-            fig2.update_layout(
-                title="Monthly Detections & Rainfall",
-                xaxis=dict(dtick=1, tickmode="array",
-                           tickvals=list(MONTH_LABELS.keys()),
-                           ticktext=list(MONTH_LABELS.values())),
-                barmode="group",
-                legend=dict(x=0.01, y=0.99),
-            )
-            fig2.update_yaxes(title_text="Detections", secondary_y=False)
-            fig2.update_yaxes(title_text="Rainfall (mm)", secondary_y=True)
-            st.plotly_chart(style_fig(fig2), width="stretch")
-
-            st.divider()
-
-            # ── 5. Species Diversity vs Conditions ──
-            st.subheader("Species Diversity vs Conditions")
-
-            d_l, d_r = st.columns(2, gap="large")
-            with d_l:
-                fig = px.scatter(
-                    daily_merged, x="temp_max", y="species_count",
-                    title="Unique Species vs Temperature",
-                    labels={"temp_max": "Max temperature (°C)", "species_count": "Unique species"},
-                    color="precip_sum",
-                    color_continuous_scale=[[0, "#f5f3ee"], [0.5, "#6a90b0"], [1, "#4a5c70"]],
-                )
-                fig.update_traces(marker=dict(size=8, opacity=0.7))
-                if len(daily_merged) > 2:
-                    mask = daily_merged["temp_max"].notna()
-                    z = np.polyfit(daily_merged.loc[mask, "temp_max"], daily_merged.loc[mask, "species_count"], 1)
-                    x_range = np.linspace(daily_merged["temp_max"].min(), daily_merged["temp_max"].max(), 50)
-                    fig.add_scatter(x=x_range, y=np.polyval(z, x_range),
-                                    mode="lines", line=dict(color=PRIMARY, width=2, dash="dash"),
-                                    name="Trend", showlegend=True)
-                st.plotly_chart(style_fig(fig), width="stretch")
-
-            with d_r:
-                fig = px.scatter(
-                    daily_merged, x="wind_max", y="species_count",
-                    title="Unique Species vs Wind Speed",
-                    labels={"wind_max": "Max wind speed (km/h)", "species_count": "Unique species"},
-                    color="precip_sum",
-                    color_continuous_scale=[[0, "#f5f3ee"], [0.5, "#6a90b0"], [1, "#4a5c70"]],
-                )
-                fig.update_traces(marker=dict(size=8, opacity=0.7))
-                if len(daily_merged) > 2:
-                    mask = daily_merged["wind_max"].notna()
-                    z = np.polyfit(daily_merged.loc[mask, "wind_max"], daily_merged.loc[mask, "species_count"], 1)
-                    x_range = np.linspace(daily_merged["wind_max"].min(), daily_merged["wind_max"].max(), 50)
-                    fig.add_scatter(x=x_range, y=np.polyval(z, x_range),
-                                    mode="lines", line=dict(color=PRIMARY, width=2, dash="dash"),
-                                    name="Trend", showlegend=True)
-                st.plotly_chart(style_fig(fig), width="stretch")
-
+        fig.update_layout(
+            coloraxis_colorbar=dict(
+                title="Co-occurrence",
+                tickfont=dict(size=11, color="#4a5c44"),
+                title_font=dict(size=12, color="#4a5c44"),
+                thickness=14,
+            ),
+        )
+        st.plotly_chart(style_fig(fig), width="stretch")
 
 # ── Data Quality ─────────────────────────────────────────────────
 elif page == "Data Quality":
