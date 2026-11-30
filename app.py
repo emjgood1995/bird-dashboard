@@ -1098,13 +1098,21 @@ def fetch_weather(lat: float, lon: float, start_date: str, end_date: str):
         hourly["date"] = hourly["datetime"].dt.date
         hourly["hour"] = hourly["datetime"].dt.hour
 
-        # Parse sunrise/sunset as Europe/London aware, then convert to UTC
+        # Open-Meteo's archive API returns times at the offset it reports in
+        # utc_offset_seconds (in practice 0, i.e. GMT, all year, despite the
+        # Europe/London timezone parameter). Derive true UTC from that offset,
+        # then London local time (BST in summer) to compare with detections,
+        # which BirdNET-Pi records in local time.
         _tz_london = ZoneInfo("Europe/London")
         _tz_utc = ZoneInfo("UTC")
-        sunrise_local = pd.to_datetime(data["daily"]["sunrise"])
-        sunset_local = pd.to_datetime(data["daily"]["sunset"])
-        sunrise_utc = sunrise_local.map(lambda t: t.replace(tzinfo=_tz_london).astimezone(_tz_utc).replace(tzinfo=None))
-        sunset_utc = sunset_local.map(lambda t: t.replace(tzinfo=_tz_london).astimezone(_tz_utc).replace(tzinfo=None))
+        _offset = pd.Timedelta(seconds=data.get("utc_offset_seconds", 0) or 0)
+        sunrise_raw = pd.to_datetime(data["daily"]["sunrise"])
+        sunset_raw = pd.to_datetime(data["daily"]["sunset"])
+        sunrise_utc = sunrise_raw - _offset
+        sunset_utc = sunset_raw - _offset
+        _to_london = lambda t: t.replace(tzinfo=_tz_utc).astimezone(_tz_london).replace(tzinfo=None)
+        sunrise_local = sunrise_utc.map(_to_london)
+        sunset_local = sunset_utc.map(_to_london)
 
         daily = pd.DataFrame({
             "date": pd.to_datetime(data["daily"]["time"]).date,
@@ -1112,10 +1120,14 @@ def fetch_weather(lat: float, lon: float, start_date: str, end_date: str):
             "temp_min": data["daily"]["temperature_2m_min"],
             "precip_sum": data["daily"]["precipitation_sum"],
             "wind_max": data["daily"]["wind_speed_10m_max"],
-            "sunrise": sunrise_local,
-            "sunset": sunset_local,
+            # Same clock as the hourly rows (used to look up sunrise weather).
+            "sunrise": sunrise_raw,
+            "sunset": sunset_raw,
             "sunrise_utc": sunrise_utc,
             "sunset_utc": sunset_utc,
+            # London local time: compare these with detection timestamps.
+            "sunrise_local": sunrise_local,
+            "sunset_local": sunset_local,
         })
         return hourly, daily
     except Exception:
@@ -1750,8 +1762,8 @@ def add_dawn_chorus_insights(all_news, current_news, start_date, end_date, weath
 
         if weather_daily is not None and len(weather_daily):
             weather_match = weather_daily[weather_daily["date"] == end_date]
-            if len(weather_match) and pd.notna(weather_match.iloc[0].get("sunrise")):
-                sunrise = weather_match.iloc[0]["sunrise"]
+            if len(weather_match) and pd.notna(weather_match.iloc[0].get("sunrise_local")):
+                sunrise = weather_match.iloc[0]["sunrise_local"]
                 sunrise_hour = sunrise.hour + sunrise.minute / 60.0
                 if current_first <= sunrise_hour - 0.5:
                     add_insight(
@@ -2919,6 +2931,20 @@ def clock(minutes):
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
+def sun_times_for(df):
+    """Local sunrise/sunset per date covering df's detections, or None."""
+    d = df.dropna(subset=["timestamp"])
+    if d.empty or d["Lat"].isna().all() or d["Lon"].isna().all():
+        return None
+    _, daily = fetch_weather(
+        float(d["Lat"].mode().iloc[0]), float(d["Lon"].mode().iloc[0]),
+        d["timestamp"].min().strftime("%Y-%m-%d"), d["timestamp"].max().strftime("%Y-%m-%d"),
+    )
+    if daily is None or "sunrise_local" not in daily.columns:
+        return None
+    return daily[["date", "sunrise_local", "sunset_local"]]
+
+
 def news_period_comparison(all_data, start_date, end_date):
     """Typical detections/species for a period of this length, for KPI deltas.
 
@@ -3042,7 +3068,7 @@ if page == "Garden News":
                             ("🌡️", f"{weather_row['temp_max']:.0f}° / {weather_row['temp_min']:.0f}°C"),
                             ("🌧️", f"{weather_row['precip_sum']:.1f} mm rain"),
                             ("💨", f"wind up to {weather_row['wind_max']:.0f} km/h"),
-                            ("☀️", f"{weather_row['sunrise']:%H:%M}–{weather_row['sunset']:%H:%M}"),
+                            ("☀️", f"{weather_row['sunrise_local']:%H:%M}–{weather_row['sunset_local']:%H:%M}"),
                         ]
                 else:
                     weather_bits = [
@@ -3120,7 +3146,7 @@ if page == "Garden News":
             fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
                               hovertemplate="%{x}:00 — %{y:.0f} detections<extra></extra>")
             if weather_row is not None:
-                for label, moment in (("Sunrise", weather_row["sunrise"]), ("Sunset", weather_row["sunset"])):
+                for label, moment in (("Sunrise", weather_row["sunrise_local"]), ("Sunset", weather_row["sunset_local"])):
                     x = moment.hour + moment.minute / 60 - 0.5
                     fig.add_vline(x=x, line_dash="dot", line_color="#b8862f", line_width=1.5)
                     fig.add_annotation(x=x, y=1, yref="paper", text=f"{label} {moment:%H:%M}",
@@ -3174,6 +3200,68 @@ if page == "Garden News":
                 species_table["First"] = species_table["First"].dt.strftime(fmt)
                 species_table["Last"] = species_table["Last"].dt.strftime(fmt)
                 st.dataframe(species_table, hide_index=True, use_container_width=True)
+
+            # ── Comings and goings ──
+            st.divider()
+            st.subheader("Comings and goings")
+            fortnight_start = daily_window_end - datetime.timedelta(days=13)
+            st.caption(f"The fortnight to {daily_window_end:%A %d %B %Y}, compared with the 30 days before it.")
+            cg = daily_base.dropna(subset=["timestamp"]).assign(date=lambda d: d["timestamp"].dt.date)
+            cg = cg[cg["date"] <= daily_window_end]
+            recent = cg[cg["date"] >= fortnight_start]
+            before = cg[(cg["date"] < fortnight_start)
+                        & (cg["date"] >= fortnight_start - datetime.timedelta(days=30))]
+            ever_before = set(cg.loc[cg["date"] < fortnight_start, "Com_Name"])
+
+            arrivals = (
+                recent[~recent["Com_Name"].isin(set(before["Com_Name"]))]
+                .groupby("Com_Name")
+                .agg(first=("timestamp", "min"), detections=("Com_Name", "size"))
+                .sort_values("first", ascending=False)
+                .reset_index()
+            )
+            arrivals["note"] = np.where(arrivals["Com_Name"].isin(ever_before), "Returning", "First ever")
+
+            regular_days = before.groupby("Com_Name")["date"].nunique()
+            quiet = regular_days[(regular_days >= 5) & ~regular_days.index.isin(set(recent["Com_Name"]))]
+            gone_quiet = (
+                before[before["Com_Name"].isin(quiet.index)]
+                .groupby("Com_Name")["timestamp"].max()
+                .rename("last").to_frame()
+                .join(quiet.rename("days"))
+                .sort_values("days", ascending=False)
+                .reset_index()
+            )
+
+            cg_l, cg_r = st.columns(2, gap="large")
+            with cg_l:
+                st.markdown(f"**🛬 New arrivals ({len(arrivals)})**")
+                st.caption("Heard in the fortnight, but not in the 30 days before.")
+                if arrivals.empty:
+                    st.info("No new arrivals this fortnight.")
+                else:
+                    st.dataframe(
+                        arrivals.assign(first=arrivals["first"].dt.strftime("%d %b"))[
+                            ["Com_Name", "first", "detections", "note"]],
+                        hide_index=True, use_container_width=True,
+                        column_config={"Com_Name": "Species", "first": "First heard",
+                                       "detections": "Detections", "note": ""},
+                    )
+            with cg_r:
+                st.markdown(f"**🤫 Gone quiet ({len(gone_quiet)})**")
+                st.caption("Heard on 5+ days in the 30 days before, but not at all this fortnight.")
+                if gone_quiet.empty:
+                    st.info("None of the regulars have gone quiet.")
+                else:
+                    st.dataframe(
+                        gone_quiet.assign(last=gone_quiet["last"].dt.strftime("%d %b"))[
+                            ["Com_Name", "last", "days"]],
+                        hide_index=True, use_container_width=True,
+                        column_config={"Com_Name": "Species", "last": "Last heard",
+                                       "days": st.column_config.NumberColumn(
+                                           "Days heard before", format="%d")},
+                    )
+
 
 # ── Trends ──────────────────────────────────────────────────────────────────
 elif page == "Trends":
@@ -3503,7 +3591,118 @@ elif page == "Daily Rhythms":
                               coloraxis_showscale=False)
             st.plotly_chart(style_fig(fig), width="stretch")
 
+        st.divider()
+        st.subheader("Night-time birds")
+        st.caption(
+            "Species recorded in full darkness: from an hour after sunset until two hours before sunrise. "
+            "Owls are genuinely nocturnal and Robins often sing under streetlights, but for most garden "
+            "birds a lot of night-time detections means BirdNET is probably mistaking another sound. "
+            "Those are worth checking on the Data Quality page."
+        )
+        nt_df = filtered.dropna(subset=["timestamp"])
+        nt_sun = sun_times_for(nt_df)
+        if nt_df.empty:
+            st.info("No detections for the current filters.")
+        else:
+            nt = nt_df[["timestamp", "Com_Name", "UK_Status"]].assign(date=nt_df["timestamp"].dt.date)
+            if nt_sun is not None:
+                # Darkness either side of midnight: compare with that day's and the next day's sun times.
+                nt = nt.merge(nt_sun, on="date", how="left")
+                dusk = nt["sunset_local"] + pd.Timedelta(hours=1)
+                predawn = nt["sunrise_local"] - pd.Timedelta(hours=2)
+                nt["night"] = (nt["timestamp"] >= dusk) | (nt["timestamp"] <= predawn)
+                nt.loc[nt["sunrise_local"].isna(), "night"] = nt["timestamp"].dt.hour.isin([23, 0, 1, 2])
+            else:
+                nt["night"] = nt["timestamp"].dt.hour.isin([23, 0, 1, 2])
+                st.caption("Sunrise times weren't available, so night is taken as 23:00–03:00.")
+            night_tbl = (
+                nt.groupby("Com_Name")
+                .agg(Night=("night", "sum"), Total=("night", "size"),
+                     Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else ""))
+                .query("Night >= 5")
+            )
+            if night_tbl.empty:
+                st.info("No species with five or more night-time detections.")
+            else:
+                night_tbl["Share"] = night_tbl["Night"] / night_tbl["Total"]
+                night_tbl = night_tbl.sort_values(["Share", "Night"], ascending=False).reset_index()
+                st.dataframe(
+                    night_tbl[["Com_Name", "Status", "Night", "Total", "Share"]],
+                    hide_index=True, use_container_width=True,
+                    height=min(38 * len(night_tbl) + 40, 420),
+                    column_config={
+                        "Com_Name": "Species",
+                        "Night": st.column_config.NumberColumn("Night detections", format="%d"),
+                        "Total": st.column_config.NumberColumn("All detections", format="%d"),
+                        "Share": st.column_config.ProgressColumn(
+                            "Share at night", format="percent", min_value=0, max_value=1),
+                    },
+                )
+
     elif rh_view == "Dawn chorus":
+
+        # ── Dawn chorus order ──
+        st.subheader("Who sings first")
+        st.caption(
+            "The order species usually join the dawn chorus, measured from sunrise on each morning they "
+            "were heard. Dots show the typical (median) start; bars show the middle half of mornings."
+        )
+        do_df = filtered.dropna(subset=["timestamp"])
+        do_sun = sun_times_for(do_df)
+        if do_df.empty or do_sun is None:
+            st.info("Sunrise times aren't available for the current filters.")
+        else:
+            firsts = (
+                do_df.assign(date=do_df["timestamp"].dt.date)
+                .groupby(["date", "Com_Name"])["timestamp"].min().reset_index()
+                .merge(do_sun, on="date", how="inner")
+            )
+            firsts["offset"] = (firsts["timestamp"] - firsts["sunrise_local"]).dt.total_seconds() / 60
+            # Only first songs within the dawn window count towards the chorus.
+            firsts = firsts[firsts["offset"].between(-120, 180)]
+            n_mornings = firsts["date"].nunique()
+            min_mornings = max(5, int(n_mornings * 0.05))
+            order = (
+                firsts.groupby("Com_Name")["offset"]
+                .agg(median="median", q25=lambda x: x.quantile(0.25), q75=lambda x: x.quantile(0.75), mornings="size")
+                .query("mornings >= @min_mornings")
+                .sort_values("median")
+            )
+            if order.empty:
+                st.info("Not enough mornings recorded yet to work out a dawn chorus order.")
+            else:
+                do_n = st.slider("Number of species", 5, min(40, len(order)), min(20, len(order)),
+                                 key="dawn_order_n") if len(order) > 5 else len(order)
+                order = order.head(do_n).iloc[::-1]  # earliest at the top
+
+                def offset_text(m):
+                    m = int(round(m))
+                    return "at sunrise" if m == 0 else f"{abs(m)} min {'before' if m < 0 else 'after'} sunrise"
+
+                hover = [f"<b>{sp}</b><br>Usually starts {offset_text(r['median'])}<br>"
+                         f"Heard at dawn on {int(r['mornings'])} mornings" for sp, r in order.iterrows()]
+                fig = go.Figure()
+                fig.add_trace(go.Bar(
+                    y=order.index, x=order["q75"] - order["q25"], base=order["q25"], orientation="h",
+                    marker=dict(color="rgba(196,122,90,0.25)"), hoverinfo="skip", showlegend=False,
+                ))
+                fig.add_trace(go.Scatter(
+                    y=order.index, x=order["median"], mode="markers",
+                    marker=dict(size=11, color="#c47a5a", line=dict(width=1, color="#1a2416")),
+                    hovertext=hover, hoverinfo="text", showlegend=False,
+                ))
+                fig.add_vline(x=0, line_dash="dot", line_color="#b8862f", line_width=1.5,
+                              annotation_text="Sunrise", annotation_position="top")
+                fig.update_layout(
+                    height=max(320, len(order) * 26 + 80), bargap=0.45,
+                    xaxis=dict(title="Minutes before (−) or after (+) sunrise", zeroline=False),
+                    yaxis=dict(title=""),
+                )
+                st.plotly_chart(style_fig(fig), width="stretch")
+                st.caption(f"Based on {n_mornings} mornings. Species are included once heard at dawn "
+                           f"on at least {min_mornings} mornings.")
+
+        st.divider()
 
         # ── Dawn Chorus Tracker ──
         st.subheader("Dawn Chorus Tracker")
@@ -3561,18 +3760,8 @@ elif page == "Daily Rhythms":
             _, sunrise_daily = fetch_weather(w_lat, w_lon, w_start, w_end)
             if sunrise_daily is not None and "sunrise" in sunrise_daily.columns:
                 sunrise_daily = sunrise_daily.copy()
-                if use_utc:
-                    # Sunrise from Open-Meteo is already GMT/UTC
-                    sunrise_daily["sunrise_hour"] = (
-                        sunrise_daily["sunrise"].dt.hour + sunrise_daily["sunrise"].dt.minute / 60.0
-                    )
-                else:
-                    # Convert GMT sunrise to local time (add 1 hour during BST)
-                    sunrise_daily["sunrise_hour"] = sunrise_daily["sunrise"].apply(
-                        lambda t: t.replace(tzinfo=_TZ_UTC).astimezone(_TZ_LONDON)
-                    ).dt.hour + sunrise_daily["sunrise"].apply(
-                        lambda t: t.replace(tzinfo=_TZ_UTC).astimezone(_TZ_LONDON)
-                    ).dt.minute / 60.0
+                sr = sunrise_daily["sunrise_utc" if use_utc else "sunrise_local"]
+                sunrise_daily["sunrise_hour"] = sr.dt.hour + sr.dt.minute / 60.0
                 fig.add_scatter(
                     x=sunrise_daily["date"], y=sunrise_daily["sunrise_hour"],
                     mode="lines", line=dict(color="#c47a5a", width=2.5, dash="dash"),
@@ -3620,15 +3809,8 @@ elif page == "Daily Rhythms":
 
             if fds_weather_daily is not None and "sunrise" in fds_weather_daily.columns:
                 sunrise_df = fds_weather_daily[["date", "sunrise"]].copy()
-                if fds_utc:
-                    sunrise_df["sunrise_hour"] = (
-                        sunrise_df["sunrise"].dt.hour + sunrise_df["sunrise"].dt.minute / 60.0
-                    )
-                else:
-                    _sr_local = sunrise_df["sunrise"].apply(
-                        lambda t: t.replace(tzinfo=_TZ_UTC).astimezone(_TZ_LONDON)
-                    )
-                    sunrise_df["sunrise_hour"] = _sr_local.dt.hour + _sr_local.dt.minute / 60.0
+                _sr = fds_weather_daily["sunrise_utc" if fds_utc else "sunrise_local"]
+                sunrise_df["sunrise_hour"] = _sr.dt.hour + _sr.dt.minute / 60.0
 
                 # Temperature at sunrise hour
                 sunrise_temps = []
