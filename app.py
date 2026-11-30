@@ -917,6 +917,102 @@ def load_diet_map():
         return {}
 
 
+# ---- Saving species edits ----
+GITHUB_REPO = "emjgood1995/bird-dashboard"
+SPECIES_STATUSES = [
+    "Resident", "Summer visitor", "Winter visitor",
+    "Passage migrant", "Scarce visitor", "Rare vagrant",
+    "Introduced species", "Reintroduced", "Extinct", "False Positive", "Other",
+]
+DIET_CATEGORIES = ["Insectivore", "Granivore", "Omnivore", "Frugivore",
+                   "Carnivore", "Piscivore", "Herbivore"]
+
+
+def github_token():
+    try:
+        return st.secrets["GITHUB_TOKEN"] or None
+    except Exception:
+        return None
+
+
+def push_file_to_github(local_path, message):
+    """Commit the current local copy of a repo file to GitHub.
+
+    Edits made on Streamlit Cloud only touch the server's temporary copy of
+    the repo, which is reset on every restart, so they must be committed to
+    GitHub to persist. Returns None on success, or an error message.
+    """
+    token = github_token()
+    if not token:
+        return "No GITHUB_TOKEN secret configured"
+    repo_path = pathlib.Path(local_path).name
+    api_url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{repo_path}"
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+    try:
+        get_resp = requests.get(api_url, headers=headers, timeout=15)
+        if get_resp.status_code not in (200, 404):
+            return f"GitHub GET failed ({get_resp.status_code}): {get_resp.text[:200]}"
+        payload = {
+            "message": message,
+            "content": base64.b64encode(pathlib.Path(local_path).read_bytes()).decode(),
+        }
+        if get_resp.status_code == 200:
+            payload["sha"] = get_resp.json()["sha"]
+        put_resp = requests.put(api_url, headers=headers, json=payload, timeout=30)
+    except requests.RequestException as exc:
+        return f"Couldn't reach GitHub: {exc}"
+    if put_resp.status_code not in (200, 201):
+        return f"GitHub PUT failed ({put_resp.status_code}): {put_resp.text[:200]}"
+    return None
+
+
+def save_species_status(sci_name, com_name, status):
+    """Set a species' UK status in the Excel sheet and commit it. Returns error or None."""
+    wb = openpyxl.load_workbook(STATUS_PATH)
+    ws = wb.active
+    existing_row = next((row for row in ws.iter_rows(min_row=2) if row[1].value == sci_name), None)
+    if existing_row is not None:
+        existing_row[0].value = com_name
+        existing_row[2].value = status
+    else:
+        ws.append([com_name, sci_name, status])
+    wb.save(STATUS_PATH)
+    action = "Update" if existing_row is not None else "Add"
+    return push_file_to_github(STATUS_PATH, f"{action} species status: {sci_name} -> {status}")
+
+
+def save_species_diet(sci_name, diet):
+    """Set a species' diet in species_diet.json and commit it. Returns error or None."""
+    diet_data = load_diet_map()
+    diet_data[sci_name] = diet
+    with open(DIET_PATH, "w") as f:
+        json.dump(diet_data, f, indent=2, sort_keys=True)
+        f.write("\n")
+    return push_file_to_github(DIET_PATH, f"Set species diet: {sci_name} -> {diet}")
+
+
+def report_save_result(error, saved_text):
+    """Clear caches and tell the user whether an edit was saved permanently."""
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    if error is None:
+        st.session_state["save_notice"] = ("success", f"{saved_text} Saved to GitHub.")
+    else:
+        st.session_state["save_notice"] = (
+            "warning",
+            f"{saved_text} This change is only temporary and will be lost when "
+            f"the app restarts, because it couldn't be saved to GitHub ({error}).",
+        )
+    st.rerun()
+
+
+def show_save_notice():
+    notice = st.session_state.pop("save_notice", None)
+    if notice:
+        kind, text = notice
+        (st.success if kind == "success" else st.warning)(text)
+
+
 db_signature = database_cache_signature(DB_PATH)
 status_signature = file_cache_signature(STATUS_PATH)
 diet_signature = file_cache_signature(DIET_PATH)
@@ -2504,6 +2600,7 @@ def render_news_insight(insight, all_data=None, period_data=None, start_date=Non
 
 st.title("🐦 Garden Bird Dashboard")
 st.caption("Detections across time, seasons, and community composition.")
+show_save_notice()
 
 # ---- Sidebar filters ----
 st.sidebar.header("Explore")
@@ -2535,6 +2632,12 @@ min_conf = st.sidebar.slider(
     float(detection_bounds(*db_signature)[2]),
     float(detection_bounds(*db_signature)[3]),
     float(detection_bounds(*db_signature)[2]),
+    help=(
+        "How sure BirdNET was of each identification. It starts at the lowest "
+        "confidence the recorder saves, so nothing is hidden by default. Raising it "
+        "hides less certain detections but also a lot of genuine ones. To remove a "
+        "misidentified species, mark it as 'False Positive' instead."
+    ),
 )
 
 available_species_rows, _ = detection_dimensions(*db_signature, min_conf=min_conf)
@@ -4667,12 +4770,7 @@ elif page == "Data Quality":
     # ── Validate Review Recording species ──
     st.subheader("Validate a 'Review Recording' Species")
 
-    has_token = False
-    try:
-        _gh_token = st.secrets["GITHUB_TOKEN"]
-        has_token = bool(_gh_token)
-    except (KeyError, FileNotFoundError):
-        pass
+    has_token = github_token() is not None
 
     if not has_token:
         st.info(
@@ -4691,81 +4789,17 @@ elif page == "Data Quality":
             review_species["Sci_Name"] + "  (" + review_species["Com_Name"] + ")"
         ).tolist()
 
-        VALID_STATUSES = [
-            "Resident", "Summer visitor", "Winter visitor",
-            "Passage migrant", "Scarce visitor", "Rare vagrant",
-            "Introduced species", "Reintroduced", "Extinct", "False Positive", "Other",
-        ]
-
         with st.form("validate_review_species"):
             chosen = st.selectbox("Species to validate", display_labels)
-            new_status = st.selectbox("Assign status", VALID_STATUSES)
+            new_status = st.selectbox("Assign status", SPECIES_STATUSES)
             submitted = st.form_submit_button("Save & push to GitHub")
 
         if submitted:
             idx = display_labels.index(chosen)
             sci_name = review_species.iloc[idx]["Sci_Name"]
             com_name = review_species.iloc[idx]["Com_Name"]
-
-            EXCEL_PATH = "UK_Birds_Generalized_Status.xlsx"
-            REPO = "emjgood1995/bird-dashboard"
-            TOKEN = st.secrets["GITHUB_TOKEN"]
-
-            # 1. Update the local Excel file
-            wb = openpyxl.load_workbook(EXCEL_PATH)
-            ws = wb.active
-
-            # Check if species already exists (match on Latin Name in column B)
-            existing_row = None
-            for row in ws.iter_rows(min_row=2):
-                if row[1].value == sci_name:
-                    existing_row = row
-                    break
-
-            if existing_row is not None:
-                existing_row[0].value = com_name
-                existing_row[2].value = new_status
-            else:
-                ws.append([com_name, sci_name, new_status])
-            wb.save(EXCEL_PATH)
-
-            # 2. Push to GitHub via Contents API
-            api_url = f"https://api.github.com/repos/{REPO}/contents/{EXCEL_PATH}"
-            headers = {
-                "Authorization": f"Bearer {TOKEN}",
-                "Accept": "application/vnd.github+json",
-            }
-
-            # GET current SHA
-            get_resp = requests.get(api_url, headers=headers, timeout=15)
-            if get_resp.status_code != 200:
-                st.error(f"GitHub GET failed ({get_resp.status_code}): {get_resp.text}")
-            else:
-                sha = get_resp.json()["sha"]
-                file_bytes = pathlib.Path(EXCEL_PATH).read_bytes()
-                encoded = base64.b64encode(file_bytes).decode()
-
-                action = "Update" if existing_row is not None else "Add"
-                put_resp = requests.put(
-                    api_url,
-                    headers=headers,
-                    json={
-                        "message": f"{action} species status: {sci_name} -> {new_status}",
-                        "content": encoded,
-                        "sha": sha,
-                    },
-                    timeout=30,
-                )
-                if put_resp.status_code in (200, 201):
-                    st.cache_data.clear()
-                    st.cache_resource.clear()
-                    st.success(
-                        f"Saved **{sci_name}** as *{new_status}* and pushed to GitHub."
-                    )
-                else:
-                    st.error(
-                        f"GitHub PUT failed ({put_resp.status_code}): {put_resp.text}"
-                    )
+            error = save_species_status(sci_name, com_name, new_status)
+            report_save_result(error, f"Set **{sci_name}** to *{new_status}*.")
 
 # ── Records ───────────────────────────────────────────────────────────────
 elif page == "Records":
@@ -5075,9 +5109,6 @@ elif page == "Records":
         st.warning(f"{len(unclassified)} species need diet classification.")
         labels = (unclassified["Sci_Name"] + "  (" + unclassified["Com_Name"] + ")").tolist()
 
-        DIET_CATEGORIES = ["Insectivore", "Granivore", "Omnivore", "Frugivore",
-                           "Carnivore", "Piscivore", "Herbivore"]
-
         with st.form("classify_diet"):
             chosen = st.selectbox("Species", labels)
             diet = st.selectbox("Diet category", DIET_CATEGORIES)
@@ -5086,16 +5117,8 @@ elif page == "Records":
         if submitted:
             idx = labels.index(chosen)
             sci_name = unclassified.iloc[idx]["Sci_Name"]
-
-            diet_data = load_diet_map()
-            diet_data[sci_name] = diet
-            with open(DIET_PATH, "w") as f:
-                json.dump(diet_data, f, indent=2, sort_keys=True)
-
-            st.cache_data.clear()
-            st.cache_resource.clear()
-            st.success(f"Classified {sci_name} as {diet}.")
-            st.rerun()
+            error = save_species_diet(sci_name, diet)
+            report_save_result(error, f"Classified **{sci_name}** as *{diet}*.")
 
 # ── Nearby Sightings ─────────────────────────────────────────────────────
 elif page == "Nearby Sightings":
@@ -5349,12 +5372,7 @@ elif page == "Species Explorer":
         st.markdown(f"#### Update Status & Diet for {se_com}")
         st.caption(f"Current status: **{current_status}** · Current diet: **{current_diet}**")
 
-        has_token = False
-        try:
-            _gh_token = st.secrets["GITHUB_TOKEN"]
-            has_token = bool(_gh_token)
-        except (KeyError, FileNotFoundError):
-            pass
+        has_token = github_token() is not None
 
         if not has_token:
             st.info(
@@ -5362,13 +5380,8 @@ elif page == "Species Explorer":
                 "with Contents write permission on the repo."
             )
         else:
-            SE_STATUSES = [
-                "Resident", "Summer visitor", "Winter visitor",
-                "Passage migrant", "Scarce visitor", "Rare vagrant",
-                "Introduced species", "Reintroduced", "Extinct", "False Positive", "Other",
-            ]
-            SE_DIETS = ["Insectivore", "Granivore", "Omnivore", "Frugivore",
-                        "Carnivore", "Piscivore", "Herbivore"]
+            SE_STATUSES = SPECIES_STATUSES
+            SE_DIETS = DIET_CATEGORIES
             default_status_idx = SE_STATUSES.index(current_status) if current_status in SE_STATUSES else 0
             default_diet_idx = SE_DIETS.index(current_diet) if current_diet in SE_DIETS else 0
 
@@ -5378,70 +5391,23 @@ elif page == "Species Explorer":
                 se_submitted = st.form_submit_button("Save & push to GitHub")
 
             if se_submitted:
-                # ── Save diet to local JSON ──
+                status_changed = se_new_status != current_status
                 diet_changed = se_new_diet != current_diet
+                errors = []
+                if status_changed:
+                    errors.append(save_species_status(se_sci, se_com, se_new_status))
                 if diet_changed:
-                    diet_data = load_diet_map()
-                    diet_data[se_sci] = se_new_diet
-                    with open(DIET_PATH, "w") as f:
-                        json.dump(diet_data, f, indent=2, sort_keys=True)
-
-                # ── Save status to Excel & push to GitHub ──
-                EXCEL_PATH = "UK_Birds_Generalized_Status.xlsx"
-                REPO = "emjgood1995/bird-dashboard"
-                TOKEN = st.secrets["GITHUB_TOKEN"]
-
-                wb = openpyxl.load_workbook(EXCEL_PATH)
-                ws = wb.active
-
-                # Check if species already exists (match on Latin Name in column B)
-                existing_row = None
-                for row in ws.iter_rows(min_row=2):
-                    if row[1].value == se_sci:
-                        existing_row = row
-                        break
-
-                if existing_row is not None:
-                    existing_row[0].value = se_com
-                    existing_row[2].value = se_new_status
+                    errors.append(save_species_diet(se_sci, se_new_diet))
+                if not (status_changed or diet_changed):
+                    st.info("Nothing changed.")
                 else:
-                    ws.append([se_com, se_sci, se_new_status])
-                wb.save(EXCEL_PATH)
-
-                api_url = f"https://api.github.com/repos/{REPO}/contents/{EXCEL_PATH}"
-                headers = {
-                    "Authorization": f"Bearer {TOKEN}",
-                    "Accept": "application/vnd.github+json",
-                }
-
-                get_resp = requests.get(api_url, headers=headers, timeout=15)
-                if get_resp.status_code != 200:
-                    st.error(f"GitHub GET failed ({get_resp.status_code}): {get_resp.text}")
-                else:
-                    sha = get_resp.json()["sha"]
-                    file_bytes = pathlib.Path(EXCEL_PATH).read_bytes()
-                    encoded = base64.b64encode(file_bytes).decode()
-
-                    action = "Update" if existing_row is not None else "Add"
-                    put_resp = requests.put(
-                        api_url,
-                        headers=headers,
-                        json={
-                            "message": f"{action} species status: {se_sci} -> {se_new_status}",
-                            "content": encoded,
-                            "sha": sha,
-                        },
-                        timeout=30,
-                    )
-                    if put_resp.status_code in (200, 201):
-                        st.cache_data.clear()
-                        st.cache_resource.clear()
-                        parts = [f"Status: *{se_new_status}*"]
-                        if diet_changed:
-                            parts.append(f"Diet: *{se_new_diet}*")
-                        st.success(f"Saved **{se_sci}** — {', '.join(parts)}. Pushed to GitHub.")
-                    else:
-                        st.error(f"GitHub PUT failed ({put_resp.status_code}): {put_resp.text}")
+                    parts = []
+                    if status_changed:
+                        parts.append(f"status *{se_new_status}*")
+                    if diet_changed:
+                        parts.append(f"diet *{se_new_diet}*")
+                    error = next((e for e in errors if e), None)
+                    report_save_result(error, f"Set **{se_sci}** to {' and '.join(parts)}.")
 
 # ── Birthday Easter Egg ──────────────────────────────────────────────────────
 elif page == "\U0001f382":
