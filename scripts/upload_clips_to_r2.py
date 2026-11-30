@@ -5,12 +5,18 @@ Runs on the Pi (nightly via cron, after upload_birds_db_to_r2.sh). Uses only
 the Python standard library plus curl (>= 7.75, for --aws-sigv4), so nothing
 extra needs installing.
 
-What it does each run:
-  1. Uploads every MP3 clip from the last KEEP_DAYS days that isn't already in R2
-     (spectrogram PNGs are skipped). Key: clips/<YYYY-MM-DD>/<safe file name>.
-  2. Deletes clips older than KEEP_DAYS, except it keeps forever:
-       - the BEST_PER_SPECIES highest-confidence clips of every species, and
-       - every clip of rarer species (fewer than RARE_DETECTIONS detections).
+BirdNET-Pi saves a clip for nearly every detection (thousands a day in spring),
+so not everything is kept. A clip is kept in R2 if it is:
+  - one of the PER_DAY most confident clips of its species on its day, within
+    the last KEEP_DAYS days, or
+  - one of the BEST_PER_SPECIES most confident clips of its species ever, or
+  - any clip of a rarer species (fewer than RARE_DETECTIONS detections).
+
+Each run it:
+  1. Uploads new MP3 clips that qualify (spectrogram PNGs are skipped).
+     Key: clips/<YYYY-MM-DD>/<safe file name>.
+  2. Deletes clips in R2 that no longer qualify (e.g. aged out, or beaten by a
+     more confident clip of the same species on the same day).
   3. Uploads clips/manifest.json listing every clip in R2, which the dashboard
      reads to know which detections can be played.
 
@@ -46,6 +52,7 @@ PREFIX = os.environ.get("CLIPS_PREFIX", "clips").strip("/")
 
 KEEP_DAYS = int(os.environ.get("CLIPS_KEEP_DAYS", 183))      # ~6 months
 BEST_PER_SPECIES = int(os.environ.get("CLIPS_BEST_PER_SPECIES", 3))
+PER_DAY = int(os.environ.get("CLIPS_PER_DAY", 5))
 RARE_DETECTIONS = int(os.environ.get("CLIPS_RARE_DETECTIONS", 200))
 WORKERS = int(os.environ.get("CLIPS_WORKERS", 6))
 
@@ -134,15 +141,13 @@ def main():
             tmp.write_text(json.dumps(state))
             tmp.replace(STATE_FILE)
 
-    # ── 1. Upload new clips from the retention window ──
-    to_upload = []
+    # ── 1. Find clips on the Pi that aren't in R2 yet ──
+    candidates = {}
     if CLIPS_DIR.exists():
         for day_dir in sorted(p for p in CLIPS_DIR.iterdir() if p.is_dir()):
             try:
-                day = dt.date.fromisoformat(day_dir.name)
+                dt.date.fromisoformat(day_dir.name)
             except ValueError:
-                continue
-            if day < cutoff:
                 continue
             for mp3 in day_dir.rglob("*.mp3"):
                 m = CLIP_RE.match(mp3.name)
@@ -150,23 +155,45 @@ def main():
                     continue
                 key = f"{PREFIX}/{m['date']}/{safe_name(mp3.name)}"
                 if key not in state:
-                    to_upload.append((key, mp3, m))
+                    candidates[key] = (mp3, [m["date"], m["species"], int(m["conf"]), mp3.stat().st_size])
     else:
         log(f"WARNING: clips folder not found: {CLIPS_DIR}")
 
-    log(f"{len(to_upload)} new clips to upload ({len(state)} already in R2)")
-    uploaded = failed = 0
+    # ── 2. Decide which clips to keep, across R2 and the new candidates ──
+    records = {k: v for k, v in state.items()}
+    records.update({k: info for k, (_, info) in candidates.items()})
+    counts = species_detection_counts()
+    by_species, by_day = {}, {}
+    for key, (date, species, conf, size) in records.items():
+        by_species.setdefault(species, []).append((conf, date, key))
+        by_day.setdefault((date, species), []).append((conf, key))
+    keep = set()
+    for species, clips in by_species.items():
+        if counts.get(species, 0) < RARE_DETECTIONS:
+            keep.update(k for _, _, k in clips)                        # rarer species: everything
+        else:
+            keep.update(k for _, _, k in sorted(clips, reverse=True)[:BEST_PER_SPECIES])  # best ever
+    for (date, species), clips in by_day.items():
+        if dt.date.fromisoformat(date) >= cutoff:
+            keep.update(k for _, k in sorted(clips, reverse=True)[:PER_DAY])  # best few each day
+
+    to_upload = [(k, path, info) for k, (path, info) in candidates.items() if k in keep]
+    to_delete = [k for k in state if k not in keep]
+    log(f"{len(candidates)} new clips on the Pi; {len(to_upload)} qualify for upload "
+        f"({len(state)} already in R2, {len(to_delete)} to remove)")
+
+    uploaded = failed = removed = 0
 
     def upload(item):
-        key, path, m = item
+        key, path, info = item
         status, body = r2_request("PUT", key, upload_file=path, content_type="audio/mpeg")
         return item, status, body
 
     if to_upload and not args.dry_run:
         with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            for n, ((key, path, m), status, body) in enumerate(pool.map(upload, to_upload), 1):
+            for n, ((key, path, info), status, body) in enumerate(pool.map(upload, to_upload), 1):
                 if status == 200:
-                    state[key] = [m["date"], m["species"], int(m["conf"]), path.stat().st_size]
+                    state[key] = info
                     uploaded += 1
                 else:
                     failed += 1
@@ -174,30 +201,14 @@ def main():
                         log(f"Upload failed ({status}) for {path.name}: {body[:200]}")
                 if n % 500 == 0:
                     save_state()
-                    log(f"  {n}/{len(to_upload)} done")
+                    log(f"  {n}/{len(to_upload)} uploaded")
         save_state()
 
-    # ── 2. Remove clips past the retention window (keeping best + rare) ──
-    counts = species_detection_counts()
-    by_species = {}
-    for key, (date, species, conf, size) in state.items():
-        by_species.setdefault(species, []).append((conf, date, key))
-    keep_forever = set()
-    for species, clips in by_species.items():
-        if counts.get(species, 0) < RARE_DETECTIONS:
-            keep_forever.update(k for _, _, k in clips)
-        else:
-            keep_forever.update(k for _, _, k in sorted(clips, reverse=True)[:BEST_PER_SPECIES])
-    expired = [k for k, (date, *_rest) in state.items()
-               if dt.date.fromisoformat(date) < cutoff and k not in keep_forever]
-    log(f"{len(expired)} clips older than {KEEP_DAYS} days to remove "
-        f"({len(keep_forever)} kept permanently as best or rare)")
-    removed = 0
-    if expired and not args.dry_run:
+    if to_delete and not args.dry_run:
         def delete(key):
             return key, r2_request("DELETE", key)[0]
         with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            for key, status in pool.map(delete, expired):
+            for key, status in pool.map(delete, to_delete):
                 if status in (200, 204, 404):
                     state.pop(key, None)
                     removed += 1
