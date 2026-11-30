@@ -81,3 +81,22 @@ access_key_id = "..."
 secret_access_key = "..."
 bucket = "bird-dashboard"
 ```
+
+## Detection recordings (clips) in R2
+
+- `scripts/upload_clips_to_r2.py` (Python standard library + curl, nothing to install)
+  - Uploads each night's MP3 clips to `clips/<date>/` in the same R2 bucket
+    (spectrogram PNGs are skipped), using the same `~/.config/birdmic/r2.env`.
+  - Deletes clips older than 6 months, but keeps the 3 most confident clips of
+    every species and every clip of species with fewer than 200 detections.
+  - Writes `clips/manifest.json`, which the dashboard reads to offer playback.
+  - `--dry-run` shows what it would do. Settings can be changed with env vars
+    (`CLIPS_KEEP_DAYS`, `CLIPS_BEST_PER_SPECIES`, `CLIPS_RARE_DETECTIONS`).
+
+Cron example (after the database upload):
+
+```
+45 3 * * * birdmic python3 /home/birdmic/BirdNET-Pi/scripts/upload_clips_to_r2.py >> /home/birdmic/BirdSongs/clips_upload.log 2>&1
+```
+
+Expected storage: ~90 KB per clip, a few GB in total at most.

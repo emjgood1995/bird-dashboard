@@ -5,6 +5,7 @@ import datetime
 import hashlib
 import html
 import pathlib
+import re
 import pandas as pd
 import streamlit as st
 import plotly.express as px
@@ -734,6 +735,106 @@ def resolve_database_path():
 DB_PATH = resolve_database_path()
 STATUS_PATH = APP_DIR / "UK_Birds_Generalized_Status.xlsx"
 DIET_PATH = APP_DIR / "species_diet.json"
+
+
+# ---- Detection recordings (clips uploaded to R2 by scripts/upload_clips_to_r2.py) ----
+def safe_clip_name(file_name):
+    """URL-safe clip name. Must match safe_name() in scripts/upload_clips_to_r2.py."""
+    return re.sub(r"[^A-Za-z0-9._-]", "_", file_name)
+
+
+@st.cache_resource
+def r2_client(account_id, access_key_id, secret_access_key):
+    import boto3
+
+    return boto3.client(
+        "s3",
+        endpoint_url=f"https://{account_id}.r2.cloudflarestorage.com",
+        aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        region_name="auto",
+    )
+
+
+def r2_client_from_settings(cfg):
+    return r2_client(cfg["account_id"], cfg["access_key_id"], cfg["secret_access_key"])
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_clip_keys(account_id, access_key_id, secret_access_key, bucket, prefix):
+    """Set of clip keys listed in the manifest the Pi uploads each night."""
+    try:
+        obj = r2_client(account_id, access_key_id, secret_access_key).get_object(
+            Bucket=bucket, Key=f"{prefix}/manifest.json")
+        return frozenset(json.loads(obj["Body"].read())["clips"])
+    except Exception:
+        return frozenset()
+
+
+def clips_prefix(cfg):
+    return str(cfg.get("clips_prefix", "clips")).strip("/")
+
+
+def available_clip_keys():
+    cfg = r2_settings()
+    if cfg is None:
+        return frozenset()
+    return load_clip_keys(cfg["account_id"], cfg["access_key_id"], cfg["secret_access_key"],
+                          cfg["bucket"], clips_prefix(cfg))
+
+
+@st.cache_data(ttl=3000, show_spinner=False)
+def clip_url(key):
+    """Temporary link to play a clip straight from R2 (valid for an hour)."""
+    cfg = r2_settings()
+    return r2_client_from_settings(cfg).generate_presigned_url(
+        "get_object", Params={"Bucket": cfg["bucket"], "Key": key}, ExpiresIn=3600)
+
+
+def find_clips(com_name, start_date=None, end_date=None):
+    """A species' detections that have a playable recording, with their R2 keys."""
+    keys = available_clip_keys()
+    empty = pd.DataFrame(columns=["Date", "Time", "Confidence", "key"])
+    if not keys:
+        return empty
+    sql = "SELECT Date, Time, Confidence, File_Name FROM detections WHERE Com_Name = ?"
+    params = [com_name]
+    if start_date is not None:
+        sql += " AND Date >= ?"
+        params.append(str(start_date))
+    if end_date is not None:
+        sql += " AND Date <= ?"
+        params.append(str(end_date))
+    with sqlite_connection(DB_PATH) as conn:
+        df = pd.read_sql_query(sql, conn, params=params)
+    if df.empty:
+        return empty
+    prefix = clips_prefix(r2_settings())
+    df["key"] = prefix + "/" + df["Date"].astype(str) + "/" + df["File_Name"].map(safe_clip_name)
+    return df[df["key"].isin(keys)].drop(columns="File_Name")
+
+
+def pick_clips(clips, best=3, latest=3):
+    """The highest-confidence clips plus the most recent ones, without repeats."""
+    top = clips.sort_values("Confidence", ascending=False).head(best).assign(why="Best")
+    recent = (clips.sort_values(["Date", "Time"], ascending=False)
+              .loc[lambda d: ~d["key"].isin(top["key"])].head(latest).assign(why="Latest"))
+    return pd.concat([top, recent])
+
+
+def show_clips(clips, per_row=3):
+    """Audio players with date, time and confidence, laid out in a grid."""
+    rows = list(clips.itertuples())
+    for start in range(0, len(rows), per_row):
+        cols = st.columns(per_row)
+        for col, r in zip(cols, rows[start:start + per_row]):
+            with col:
+                when = pd.to_datetime(r.Date)
+                label = f"{when:%a %d %b %Y} · {str(r.Time)[:5]} · {r.Confidence:.0%} confident"
+                if getattr(r, "why", None):
+                    label = f"**{r.why}** · {label}"
+                st.caption(label)
+                st.audio(clip_url(r.key), format="audio/mpeg")
 
 
 def database_cache_signature(db_path):
@@ -3182,6 +3283,19 @@ if page == "Garden News":
             )
             st.plotly_chart(style_fig(fig), width="stretch")
 
+            if available_clip_keys():
+                st.subheader("🔊 Listen")
+                listen_sp = st.selectbox(
+                    "Hear recordings of", species_order, key="news_listen_species",
+                    help="The most confident recordings of this species from the period shown.",
+                )
+                listen = find_clips(listen_sp, daily_window_start, daily_window_end)
+                if listen.empty:
+                    st.caption(f"No recordings of {listen_sp} were saved for this period. "
+                               "The recorder keeps a clip for only some detections.")
+                else:
+                    show_clips(listen.sort_values("Confidence", ascending=False).head(3))
+
             with st.expander(f"Full species list ({len(species_order)})"):
                 fmt = "%H:%M" if single_day else "%d %b %H:%M"
                 species_table = (
@@ -4151,8 +4265,16 @@ elif page == "Data Quality":
                 review_species["Sci_Name"] + "  (" + review_species["Com_Name"] + ")"
             ).tolist()
 
+            chosen = st.selectbox("Species to validate", display_labels, key="validate_species")
+            if available_clip_keys():
+                v_com = review_species.iloc[display_labels.index(chosen)]["Com_Name"]
+                v_clips = find_clips(v_com)
+                if v_clips.empty:
+                    st.caption("No recordings of this species are stored, so it can't be listened to here.")
+                else:
+                    st.caption("Listen before deciding: does this sound like the species BirdNET named?")
+                    show_clips(pick_clips(v_clips))
             with st.form("validate_review_species"):
-                chosen = st.selectbox("Species to validate", display_labels)
                 new_status = st.selectbox("Assign status", SPECIES_STATUSES)
                 submitted = st.form_submit_button("Save & push to GitHub")
 
@@ -4271,6 +4393,17 @@ elif page == "Species":
             f4.metric("Last seen", f"{last_ts.day} {last_ts:%b}", help=f"{last_ts:%A %d %B %Y, %H:%M}")
             f5.metric("Longest streak", f"{longest_streak(sp_df['date'])} days",
                       help="Most consecutive days it was recorded.")
+
+            if available_clip_keys():
+                st.subheader("🔊 Recordings from your garden")
+                se_clips = find_clips(se_com)
+                if se_clips.empty:
+                    st.caption(f"No recordings of the {se_com} are stored yet.")
+                else:
+                    show_clips(pick_clips(se_clips))
+                    n_clips = len(se_clips)
+                    st.caption(f"{n_clips:,} recording{'s' if n_clips != 1 else ''} stored."
+                               + (" Showing the most confident and the most recent." if n_clips > 3 else ""))
 
             st.subheader(f"When the {se_com} is about")
             c_day, c_season = st.columns(2, gap="large")
