@@ -2658,7 +2658,6 @@ _pages = [
     "Daily Rhythms",
     "Species",
     "Nearby Sightings",
-    "NMDS",
     "Data Quality",
 ]
 if datetime.date.today().month == 2 and datetime.date.today().day == 23:
@@ -3789,462 +3788,210 @@ elif page == "Daily Rhythms":
             fig.update_layout(height=320)
             st.plotly_chart(style_fig(fig), width="stretch")
 
-# ── NMDS ──────────────────────────────────────────────────────────────────
-elif page == "NMDS":
-    st.subheader("NMDS Ordination")
-
-    nmds_c1, nmds_c2, nmds_c3 = st.columns(3)
-    with nmds_c1:
-        nmds_matrix = st.selectbox(
-            "Feature matrix",
-            ["Species × Peak Activity Time", "Species × Month", "Species × Season"],
-            key="nmds_matrix",
-        )
-    with nmds_c2:
-        nmds_colour = st.selectbox(
-            "Colour by",
-            ["Diet", "UK Status", "Peak Activity Time", "Peak Season"],
-            key="nmds_colour",
-        )
-    with nmds_c3:
-        nmds_min_det = st.slider(
-            "Minimum detections per species", 1, 100, 5, key="nmds_min_det",
-        )
-
-    # Filter to species with enough detections
-    nmds_det_counts = filtered["Com_Name"].value_counts()
-    nmds_valid_species = nmds_det_counts[nmds_det_counts >= nmds_min_det].index.tolist()
-    nmds_df = filtered[filtered["Com_Name"].isin(nmds_valid_species)].copy()
-
-    if len(nmds_valid_species) < 5:
-        st.warning(
-            f"Only {len(nmds_valid_species)} species meet the minimum detection threshold. "
-            "At least 5 are needed for NMDS. Try lowering the threshold or broadening filters."
-        )
-    else:
-        nmds_ts = nmds_df.dropna(subset=["timestamp"]).copy()
-
-        # Build pivot table based on chosen matrix
-        _season_map = {1: "Winter", 2: "Winter", 3: "Spring", 4: "Spring", 5: "Spring",
-                       6: "Summer", 7: "Summer", 8: "Summer", 9: "Autumn", 10: "Autumn",
-                       11: "Autumn", 12: "Winter"}
-        if nmds_matrix == "Species × Peak Activity Time":
-            nmds_ts["_unit"] = nmds_ts["hour"].apply(assign_time_bucket)
-            all_cols = list(TIME_BUCKET_COLORS.keys())
-        elif nmds_matrix == "Species × Month":
-            nmds_ts["_unit"] = nmds_ts["month"].map(MONTH_LABELS)
-            all_cols = list(MONTH_LABELS.values())
-        else:  # Species × Season
-            nmds_ts["_unit"] = nmds_ts["month"].map(_season_map)
-            all_cols = list(SEASON_COLORS.keys())
-
-        nmds_pivot = nmds_ts.pivot_table(
-            index="Com_Name", columns="_unit", values="timestamp",
-            aggfunc="count", fill_value=0,
-        )
-        # Ensure all columns present
-        for c in all_cols:
-            if c not in nmds_pivot.columns:
-                nmds_pivot[c] = 0
-        nmds_pivot = nmds_pivot[all_cols]
-
-        # Normalise rows to proportions
-        row_sums = nmds_pivot.sum(axis=1).replace(0, 1)
-        nmds_norm = nmds_pivot.div(row_sums, axis=0)
-
-        species_list = nmds_norm.index.tolist()
-        coords, stress = compute_nmds(nmds_norm.values, tuple(species_list))
-
-        # Build result DataFrame with metadata
-        nmds_result = pd.DataFrame({
-            "Species": species_list,
-            "NMDS1": coords[:, 0],
-            "NMDS2": coords[:, 1],
-        })
-
-        # Add metadata per species
-        sp_meta = nmds_df.groupby("Com_Name").agg(
-            Diet=("Diet", lambda x: x.mode().iloc[0] if len(x.mode()) else "Unclassified"),
-            UK_Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else "Unknown"),
-            Detections=("Com_Name", "count"),
-        ).reset_index().rename(columns={"Com_Name": "Species"})
-
-        # Dominant time bucket
-        nmds_ts["_tb"] = nmds_ts["hour"].apply(assign_time_bucket)
-        tb_counts = nmds_ts.groupby(["Com_Name", "_tb"]).size().reset_index(name="n")
-        dom_tb = tb_counts.loc[tb_counts.groupby("Com_Name")["n"].idxmax()][["Com_Name", "_tb"]]
-        dom_tb.columns = ["Species", "Dominant_Time_Bucket"]
-
-        # Peak season
-        nmds_ts["_season"] = nmds_ts["month"].map(_season_map)
-        season_counts = nmds_ts.groupby(["Com_Name", "_season"]).size().reset_index(name="n")
-        peak_season = season_counts.loc[season_counts.groupby("Com_Name")["n"].idxmax()][["Com_Name", "_season"]]
-        peak_season.columns = ["Species", "Peak_Season"]
-
-        nmds_result = nmds_result.merge(sp_meta, on="Species", how="left")
-        nmds_result = nmds_result.merge(dom_tb, on="Species", how="left")
-        nmds_result = nmds_result.merge(peak_season, on="Species", how="left")
-
-        # Select colour column and colour map
-        if nmds_colour == "Diet":
-            color_col = "Diet"
-            color_map = DIET_COLORS
-        elif nmds_colour == "UK Status":
-            color_col = "UK_Status"
-            color_map = STATUS_COLORS
-        elif nmds_colour == "Peak Activity Time":
-            color_col = "Dominant_Time_Bucket"
-            color_map = TIME_BUCKET_COLORS
-        else:  # Peak Season
-            color_col = "Peak_Season"
-            color_map = SEASON_COLORS
-
-        fig_nmds = px.scatter(
-            nmds_result,
-            x="NMDS1", y="NMDS2",
-            color=color_col,
-            color_discrete_map=color_map,
-            hover_name="Species",
-            hover_data={
-                "Diet": True,
-                "UK_Status": True,
-                "Dominant_Time_Bucket": True,
-                "Peak_Season": True,
-                "Detections": True,
-                "NMDS1": ":.3f",
-                "NMDS2": ":.3f",
-            },
-            title="NMDS — Species Similarity Ordination",
-        )
-        fig_nmds.update_traces(marker=dict(size=10, line=dict(width=1, color="rgba(26,36,22,0.3)")))
-
-        # Draw convex hulls grouped by the dominant feature-matrix category
-        # (i.e. which column of the matrix each species peaks in)
-        from scipy.spatial import ConvexHull
-
-        # Determine each species' dominant matrix column
-        _dominant = nmds_pivot.idxmax(axis=1)  # Series: Com_Name -> column label
-        _dominant.name = "_dominant_matrix_cat"
-        nmds_result = nmds_result.merge(
-            _dominant.reset_index().rename(columns={"Com_Name": "Species"}),
-            on="Species", how="left",
-        )
-
-        # Pick hull colours and legend title based on the matrix type
-        if nmds_matrix == "Species × Peak Activity Time":
-            _hull_colors = TIME_BUCKET_COLORS
-            _hull_title = "Peak activity time"
-        elif nmds_matrix == "Species × Season":
-            _hull_colors = SEASON_COLORS
-            _hull_title = "Peak season"
-        elif nmds_matrix == "Species × Month":
-            # Generate month colours from the heatmap scale
-            _month_greens = [
-                "#c8dfa0", "#aed48a", "#94c974", "#7aaa6a", "#6b9e5e",
-                "#5c8c5c", "#4d7a4d", "#3e683e", "#2d5233", "#3e683e",
-                "#5c8c5c", "#94c974",
-            ]
-            _hull_colors = {m: _month_greens[i] for i, m in enumerate(MONTH_LABELS.values())}
-            _hull_title = "Peak month"
-
-        _hull_group_title = _hull_title
-        for group_name, grp in nmds_result.groupby("_dominant_matrix_cat"):
-            if len(grp) < 3:
-                continue
-            pts = grp[["NMDS1", "NMDS2"]].values
-            try:
-                hull = ConvexHull(pts)
-            except Exception:
-                continue
-            hull_idx = list(hull.vertices) + [hull.vertices[0]]
-            base_color = _hull_colors.get(group_name, "#8c9c8c")
-            fig_nmds.add_trace(go.Scatter(
-                x=pts[hull_idx, 0], y=pts[hull_idx, 1],
-                mode="lines",
-                fill="toself",
-                fillcolor=f"rgba({_hex_to_rgb(base_color)}, 0.10)",
-                line=dict(color=base_color, width=1.5, dash="dot"),
-                name=f"{group_name}",
-                legendgroup=f"hull_{group_name}",
-                legendgrouptitle_text=_hull_group_title,
-                showlegend=True,
-                hoverinfo="skip",
-            ))
-            _hull_group_title = None
-
-        st.plotly_chart(style_fig(fig_nmds), width="stretch")
-
-        # Metrics row
-        mc1, mc2, mc3 = st.columns(3)
-        mc1.metric("Stress", f"{stress:.4f}")
-        mc2.metric("Species", len(species_list))
-        if stress < 0.05:
-            quality = "Excellent"
-        elif stress < 0.1:
-            quality = "Good"
-        elif stress < 0.2:
-            quality = "Fair"
-        else:
-            quality = "Poor"
-        mc3.metric("Stress Quality", quality)
-        st.caption(
-            "Stress measures how well the 2D layout preserves the original dissimilarities. "
-            "Excellent < 0.05, Good < 0.1, Fair < 0.2, Poor ≥ 0.2."
-        )
-
-    st.divider()
-
-    # ── Species Co-occurrence ──
-    st.subheader("Species Co-occurrence")
-
-    co_topn = st.slider("Top N species", 5, 20, 15, key="co_topn")
-    co_unit = st.radio("Co-occurrence unit", ["Day", "Hour"], horizontal=True, key="co_unit")
-
-    co_df = filtered.dropna(subset=["timestamp"]).copy()
-
-    if len(co_df) == 0:
-        st.info("No data available for co-occurrence analysis.")
-    else:
-        top_co = co_df["Com_Name"].value_counts().head(co_topn).index.tolist()
-        co_df = co_df[co_df["Com_Name"].isin(top_co)].copy()
-
-        if co_unit == "Day":
-            co_df["unit"] = co_df["timestamp"].dt.date.astype(str)
-        else:
-            co_df["unit"] = co_df["timestamp"].dt.strftime("%Y-%m-%d-%H")
-
-        presence = co_df.groupby(["unit", "Com_Name"]).size().unstack(fill_value=0)
-        presence = (presence > 0).astype(int)
-        # Ensure all top species are columns
-        for sp in top_co:
-            if sp not in presence.columns:
-                presence[sp] = 0
-        presence = presence[top_co]
-
-        dot = presence.T.values @ presence.values  # species x species
-        counts = presence.sum(axis=0).values
-        min_counts = np.minimum(counts[:, None], counts[None, :])
-        min_counts[min_counts == 0] = 1  # avoid division by zero
-        norm_co = dot / min_counts
-        np.fill_diagonal(norm_co, 0)
-
-        fig = px.imshow(
-            norm_co,
-            x=top_co, y=top_co,
-            title=f"Species Co-occurrence (normalised, by {co_unit.lower()})",
-            color_continuous_scale=HEATMAP_SCALE,
-            labels={"color": "Co-occurrence"},
-            aspect="auto",
-        )
-        fig.update_layout(
-            coloraxis_colorbar=dict(
-                title="Co-occurrence",
-                tickfont=dict(size=11, color="#4a5c44"),
-                title_font=dict(size=12, color="#4a5c44"),
-                thickness=14,
-            ),
-        )
-        st.plotly_chart(style_fig(fig), width="stretch")
-
 # ── Data Quality ─────────────────────────────────────────────────
 elif page == "Data Quality":
+    dq_view = page_tabs("dataquality", {
+        "Review": ("🔍", "Check confidence and spot likely misidentifications"),
+        "Edit species": ("✏️", "Set UK status and diet for species"),
+    })
 
-    # ── Confidence Distribution ──
-    st.subheader("Confidence Distribution")
+    if dq_view == "Review":
 
-    cd_topn = st.slider("Top N species", 5, 30, 20, key="cd_topn")
-    cd_box = st.checkbox("Overlay box plot", value=True, key="cd_box")
+        # ── Confidence Distribution ──
+        st.subheader("Confidence Distribution")
 
-    cd_df = filtered.dropna(subset=["Confidence"]).copy()
+        cd_topn = st.slider("Top N species", 5, 30, 20, key="cd_topn")
+        cd_box = st.checkbox("Overlay box plot", value=True, key="cd_box")
 
-    if len(cd_df) == 0:
-        st.info("No confidence data available.")
-    else:
-        # Sort species by median confidence
-        medians = cd_df.groupby("Com_Name")["Confidence"].median().sort_values()
-        top_cd = medians.tail(cd_topn).index.tolist()
-        cd_df = cd_df[cd_df["Com_Name"].isin(top_cd)].copy()
-        # Reorder by median
-        species_order = medians.loc[medians.index.isin(top_cd)].index.tolist()
+        cd_df = filtered.dropna(subset=["Confidence"]).copy()
 
-        color_map = {
-            sp: NATURE_PALETTE[i % len(NATURE_PALETTE)]
-            for i, sp in enumerate(species_order)
-        }
+        if len(cd_df) == 0:
+            st.info("No confidence data available.")
+        else:
+            # Sort species by median confidence
+            medians = cd_df.groupby("Com_Name")["Confidence"].median().sort_values()
+            top_cd = medians.tail(cd_topn).index.tolist()
+            cd_df = cd_df[cd_df["Com_Name"].isin(top_cd)].copy()
+            # Reorder by median
+            species_order = medians.loc[medians.index.isin(top_cd)].index.tolist()
 
-        fig = px.violin(
-            cd_df, x="Confidence", y="Com_Name",
-            orientation="h",
-            title="Confidence Distribution by Species",
-            labels={"Confidence": "Confidence", "Com_Name": "Species"},
-            color="Com_Name",
-            color_discrete_map=color_map,
-            category_orders={"Com_Name": species_order},
-        )
-        if cd_box:
-            fig.update_traces(box_visible=True)
-        fig.update_layout(showlegend=False, height=max(400, len(species_order) * 28))
-        st.plotly_chart(style_fig(fig), width="stretch")
+            color_map = {
+                sp: NATURE_PALETTE[i % len(NATURE_PALETTE)]
+                for i, sp in enumerate(species_order)
+            }
 
-    st.divider()
-
-    # ── False Positive Candidates ──
-    st.subheader("False Positive Candidates")
-
-    fp_thresh = st.slider("Confidence threshold", 0.0, 1.0, 0.7, key="fp_thresh")
-    all_statuses = sorted(filtered["UK_Status"].dropna().unique())
-    fp_default = [s for s in ["Rare vagrant", "Scarce visitor"] if s in all_statuses]
-    fp_statuses = st.multiselect(
-        "UK statuses to flag", all_statuses,
-        default=fp_default, key="fp_statuses",
-    )
-
-    fp_df = filtered[filtered["Confidence"] <= fp_thresh].copy()
-    if fp_statuses:
-        fp_df = fp_df[fp_df["UK_Status"].isin(fp_statuses)].copy()
-
-    if len(fp_df) == 0:
-        st.info("No false positive candidates for current filters.")
-    else:
-        fp_left, fp_right = st.columns(2, gap="large")
-
-        with fp_left:
-            cmap = status_color_map(fp_df["UK_Status"].unique())
-            fig = px.scatter(
-                fp_df, x="Confidence", y="Com_Name",
-                color="UK_Status",
-                title="Low-Confidence Detections",
-                labels={"Confidence": "Confidence", "Com_Name": "Species", "UK_Status": "UK Status"},
-                color_discrete_map=cmap,
+            fig = px.violin(
+                cd_df, x="Confidence", y="Com_Name",
+                orientation="h",
+                title="Confidence Distribution by Species",
+                labels={"Confidence": "Confidence", "Com_Name": "Species"},
+                color="Com_Name",
+                color_discrete_map=color_map,
+                category_orders={"Com_Name": species_order},
             )
-            fig.update_traces(marker=dict(size=6, opacity=0.7))
+            if cd_box:
+                fig.update_traces(box_visible=True)
+            fig.update_layout(showlegend=False, height=max(400, len(species_order) * 28))
             st.plotly_chart(style_fig(fig), width="stretch")
 
-        with fp_right:
-            summary = (
-                fp_df.groupby(["Com_Name", "UK_Status"])
-                .agg(Count=("Confidence", "size"), Avg_Confidence=("Confidence", "mean"))
+        st.divider()
+
+        # ── False Positive Candidates ──
+        st.subheader("False Positive Candidates")
+
+        fp_thresh = st.slider("Confidence threshold", 0.0, 1.0, 0.7, key="fp_thresh")
+        all_statuses = sorted(filtered["UK_Status"].dropna().unique())
+        fp_default = [s for s in ["Rare vagrant", "Scarce visitor"] if s in all_statuses]
+        fp_statuses = st.multiselect(
+            "UK statuses to flag", all_statuses,
+            default=fp_default, key="fp_statuses",
+        )
+
+        fp_df = filtered[filtered["Confidence"] <= fp_thresh].copy()
+        if fp_statuses:
+            fp_df = fp_df[fp_df["UK_Status"].isin(fp_statuses)].copy()
+
+        if len(fp_df) == 0:
+            st.info("No false positive candidates for current filters.")
+        else:
+            fp_left, fp_right = st.columns(2, gap="large")
+
+            with fp_left:
+                cmap = status_color_map(fp_df["UK_Status"].unique())
+                fig = px.scatter(
+                    fp_df, x="Confidence", y="Com_Name",
+                    color="UK_Status",
+                    title="Low-Confidence Detections",
+                    labels={"Confidence": "Confidence", "Com_Name": "Species", "UK_Status": "UK Status"},
+                    color_discrete_map=cmap,
+                )
+                fig.update_traces(marker=dict(size=6, opacity=0.7))
+                st.plotly_chart(style_fig(fig), width="stretch")
+
+            with fp_right:
+                summary = (
+                    fp_df.groupby(["Com_Name", "UK_Status"])
+                    .agg(Count=("Confidence", "size"), Avg_Confidence=("Confidence", "mean"))
+                    .reset_index()
+                    .sort_values("Avg_Confidence")
+                    .rename(columns={"Com_Name": "Species", "UK_Status": "Status",
+                                     "Avg_Confidence": "Avg Confidence"})
+                )
+                summary["Avg Confidence"] = summary["Avg Confidence"].round(3)
+                st.dataframe(summary, hide_index=True)
+
+        st.divider()
+
+        # ── Review Recording: Top Species to Check + Confidence by Hour ──
+        st.subheader("Review Recording: Top Species to Check")
+
+        if len(review_df) == 0:
+            st.info("No 'Review Recording' rows in the current filter.")
+        else:
+            top_review = (
+                review_df["Sci_Name"]
+                .value_counts()
+                .head(20)
                 .reset_index()
-                .sort_values("Avg_Confidence")
-                .rename(columns={"Com_Name": "Species", "UK_Status": "Status",
-                                 "Avg_Confidence": "Avg Confidence"})
             )
-            summary["Avg Confidence"] = summary["Avg Confidence"].round(3)
-            st.dataframe(summary, hide_index=True)
+            top_review.columns = ["Sci_Name", "Count"]
+            top_review = top_review.sort_values("Count", ascending=True)
 
-    st.divider()
+            fig = px.bar(
+                top_review,
+                x="Count", y="Sci_Name", orientation="h",
+                title="Top 20 Latin Names Needing Review",
+                color="Count",
+                color_continuous_scale=[[0, "#c4a07a"], [1, "#7a5c3d"]],
+                labels={"Count": "Detections", "Sci_Name": ""},
+            )
+            fig.update_coloraxes(showscale=False)
+            fig.update_traces(marker_line_width=0)
+            st.plotly_chart(style_fig(fig), width="stretch")
 
-    # ── Review Recording: Top Species to Check + Confidence by Hour ──
-    st.subheader("Review Recording: Top Species to Check")
+            st.subheader("Review Recording: Confidence by Hour")
 
-    if len(review_df) == 0:
-        st.info("No 'Review Recording' rows in the current filter.")
+            conf_hour = (
+                review_df.groupby("hour")["Confidence"]
+                .mean()
+                .reset_index(name="Avg_Confidence")
+            )
+            fig = px.line(
+                conf_hour,
+                x="hour", y="Avg_Confidence",
+                markers=True,
+                title="Average Confidence by Hour (Review Recording only)",
+                labels={"hour": "Hour of day", "Avg_Confidence": "Avg confidence"},
+            )
+            fig.update_traces(
+                line=dict(color=TERTIARY, width=2),
+                marker=dict(size=5, color=TERTIARY),
+            )
+            fig.update_layout(xaxis=dict(dtick=1))
+            st.plotly_chart(style_fig(fig), width="stretch")
+
     else:
-        top_review = (
-            review_df["Sci_Name"]
-            .value_counts()
-            .head(20)
-            .reset_index()
-        )
-        top_review.columns = ["Sci_Name", "Count"]
-        top_review = top_review.sort_values("Count", ascending=True)
+        # ── Validate Review Recording species ──
+        st.subheader("Validate a 'Review Recording' Species")
 
-        fig = px.bar(
-            top_review,
-            x="Count", y="Sci_Name", orientation="h",
-            title="Top 20 Latin Names Needing Review",
-            color="Count",
-            color_continuous_scale=[[0, "#c4a07a"], [1, "#7a5c3d"]],
-            labels={"Count": "Detections", "Sci_Name": ""},
-        )
-        fig.update_coloraxes(showscale=False)
-        fig.update_traces(marker_line_width=0)
-        st.plotly_chart(style_fig(fig), width="stretch")
+        has_token = github_token() is not None
 
-        st.subheader("Review Recording: Confidence by Hour")
+        if not has_token:
+            st.info(
+                "To validate species from here, configure a `GITHUB_TOKEN` secret "
+                "with Contents write permission on the repo."
+            )
+        elif len(review_df) == 0:
+            st.success("No species currently need review!")
+        else:
+            review_species = (
+                review_df[["Sci_Name", "Com_Name"]]
+                .drop_duplicates()
+                .sort_values("Sci_Name")
+            )
+            display_labels = (
+                review_species["Sci_Name"] + "  (" + review_species["Com_Name"] + ")"
+            ).tolist()
 
-        conf_hour = (
-            review_df.groupby("hour")["Confidence"]
-            .mean()
-            .reset_index(name="Avg_Confidence")
-        )
-        fig = px.line(
-            conf_hour,
-            x="hour", y="Avg_Confidence",
-            markers=True,
-            title="Average Confidence by Hour (Review Recording only)",
-            labels={"hour": "Hour of day", "Avg_Confidence": "Avg confidence"},
-        )
-        fig.update_traces(
-            line=dict(color=TERTIARY, width=2),
-            marker=dict(size=5, color=TERTIARY),
-        )
-        fig.update_layout(xaxis=dict(dtick=1))
-        st.plotly_chart(style_fig(fig), width="stretch")
+            with st.form("validate_review_species"):
+                chosen = st.selectbox("Species to validate", display_labels)
+                new_status = st.selectbox("Assign status", SPECIES_STATUSES)
+                submitted = st.form_submit_button("Save & push to GitHub")
 
-    st.divider()
+            if submitted:
+                idx = display_labels.index(chosen)
+                sci_name = review_species.iloc[idx]["Sci_Name"]
+                com_name = review_species.iloc[idx]["Com_Name"]
+                error = save_species_status(sci_name, com_name, new_status)
+                report_save_result(error, f"Set **{sci_name}** to *{new_status}*.")
 
-    # ── Validate Review Recording species ──
-    st.subheader("Validate a 'Review Recording' Species")
+        # ── Classify Unclassified Species ──
+        st.divider()
+        st.subheader("Classify Unclassified Species")
+        st.caption("Species not yet assigned a diet category.")
 
-    has_token = github_token() is not None
-
-    if not has_token:
-        st.info(
-            "To validate species from here, configure a `GITHUB_TOKEN` secret "
-            "with Contents write permission on the repo."
-        )
-    elif len(review_df) == 0:
-        st.success("No species currently need review!")
-    else:
-        review_species = (
-            review_df[["Sci_Name", "Com_Name"]]
+        unclassified = (
+            species_catalog[species_catalog["Diet"] == "Unclassified"][["Sci_Name", "Com_Name"]]
             .drop_duplicates()
             .sort_values("Sci_Name")
         )
-        display_labels = (
-            review_species["Sci_Name"] + "  (" + review_species["Com_Name"] + ")"
-        ).tolist()
 
-        with st.form("validate_review_species"):
-            chosen = st.selectbox("Species to validate", display_labels)
-            new_status = st.selectbox("Assign status", SPECIES_STATUSES)
-            submitted = st.form_submit_button("Save & push to GitHub")
+        if len(unclassified) == 0:
+            st.success("All species have been classified!")
+        else:
+            st.warning(f"{len(unclassified)} species need diet classification.")
+            labels = (unclassified["Sci_Name"] + "  (" + unclassified["Com_Name"] + ")").tolist()
 
-        if submitted:
-            idx = display_labels.index(chosen)
-            sci_name = review_species.iloc[idx]["Sci_Name"]
-            com_name = review_species.iloc[idx]["Com_Name"]
-            error = save_species_status(sci_name, com_name, new_status)
-            report_save_result(error, f"Set **{sci_name}** to *{new_status}*.")
+            with st.form("classify_diet"):
+                chosen = st.selectbox("Species", labels)
+                diet = st.selectbox("Diet category", DIET_CATEGORIES)
+                submitted = st.form_submit_button("Save classification")
 
-    # ── Classify Unclassified Species ──
-    st.divider()
-    st.subheader("Classify Unclassified Species")
-    st.caption("Species not yet assigned a diet category.")
-
-    unclassified = (
-        species_catalog[species_catalog["Diet"] == "Unclassified"][["Sci_Name", "Com_Name"]]
-        .drop_duplicates()
-        .sort_values("Sci_Name")
-    )
-
-    if len(unclassified) == 0:
-        st.success("All species have been classified!")
-    else:
-        st.warning(f"{len(unclassified)} species need diet classification.")
-        labels = (unclassified["Sci_Name"] + "  (" + unclassified["Com_Name"] + ")").tolist()
-
-        with st.form("classify_diet"):
-            chosen = st.selectbox("Species", labels)
-            diet = st.selectbox("Diet category", DIET_CATEGORIES)
-            submitted = st.form_submit_button("Save classification")
-
-        if submitted:
-            idx = labels.index(chosen)
-            sci_name = unclassified.iloc[idx]["Sci_Name"]
-            error = save_species_diet(sci_name, diet)
-            report_save_result(error, f"Classified **{sci_name}** as *{diet}*.")
+            if submitted:
+                idx = labels.index(chosen)
+                sci_name = unclassified.iloc[idx]["Sci_Name"]
+                error = save_species_diet(sci_name, diet)
+                report_save_result(error, f"Classified **{sci_name}** as *{diet}*.")
 
 # ── Species ─────────────────────────────────────────────────────────────────
 elif page == "Species":
@@ -4276,6 +4023,7 @@ elif page == "Species":
         sp_view = page_tabs("species", {
             "One species": ("🐦", "Profile, facts and when it's about"),
             "All species": ("📋", "Every species recorded, side by side"),
+            "How species relate": ("🔗", "Which birds behave alike and turn up together"),
         })
 
         if sp_view == "One species":
@@ -4381,7 +4129,7 @@ elif page == "Species":
                             report_save_result(next((e for e in errors if e), None),
                                                f"Set **{se_sci}** to {' and '.join(parts)}.")
 
-        else:
+        elif sp_view == "All species":
             summary = (
                 sp_all.groupby(["Com_Name", "Sci_Name"])
                 .agg(
@@ -4462,6 +4210,281 @@ elif page == "Species":
             fig.update_layout(height=max(360, len(pheno_species) * 22 + 60), coloraxis_showscale=False,
                               xaxis=dict(side="top"))
             st.plotly_chart(style_fig(fig), width="stretch")
+
+        elif sp_view == "How species relate":
+            st.subheader("Which birds have similar habits")
+            st.caption(
+                "Each dot is a species. Species close together share a similar pattern of activity, "
+                "by time of day, month or season (choose below). Shaded areas group species that "
+                "peak at the same time. Hover over a dot to see which bird it is."
+            )
+
+            nmds_c1, nmds_c2, nmds_c3 = st.columns(3)
+            with nmds_c1:
+                nmds_matrix = st.selectbox(
+                    "Compare species by",
+                    ["Species × Peak Activity Time", "Species × Month", "Species × Season"],
+                    format_func=lambda v: {"Species × Peak Activity Time": "Time of day",
+                                           "Species × Month": "Month",
+                                           "Species × Season": "Season"}[v],
+                    key="nmds_matrix",
+                )
+            with nmds_c2:
+                nmds_colour = st.selectbox(
+                    "Colour dots by",
+                    ["Diet", "UK Status", "Peak Activity Time", "Peak Season"],
+                    key="nmds_colour",
+                )
+            with nmds_c3:
+                nmds_min_det = st.slider(
+                    "Only species with at least this many detections", 1, 100, 5, key="nmds_min_det",
+                    help="Species with very few detections land in unreliable positions.",
+                )
+
+            # Filter to species with enough detections
+            nmds_det_counts = filtered["Com_Name"].value_counts()
+            nmds_valid_species = nmds_det_counts[nmds_det_counts >= nmds_min_det].index.tolist()
+            nmds_df = filtered[filtered["Com_Name"].isin(nmds_valid_species)].copy()
+
+            if len(nmds_valid_species) < 5:
+                st.warning(
+                    f"Only {len(nmds_valid_species)} species meet the minimum detection threshold. "
+                    "At least 5 are needed for this chart. Try lowering the threshold or broadening filters."
+                )
+            else:
+                nmds_ts = nmds_df.dropna(subset=["timestamp"]).copy()
+
+                # Build pivot table based on chosen matrix
+                _season_map = {1: "Winter", 2: "Winter", 3: "Spring", 4: "Spring", 5: "Spring",
+                               6: "Summer", 7: "Summer", 8: "Summer", 9: "Autumn", 10: "Autumn",
+                               11: "Autumn", 12: "Winter"}
+                if nmds_matrix == "Species × Peak Activity Time":
+                    nmds_ts["_unit"] = nmds_ts["hour"].apply(assign_time_bucket)
+                    all_cols = list(TIME_BUCKET_COLORS.keys())
+                elif nmds_matrix == "Species × Month":
+                    nmds_ts["_unit"] = nmds_ts["month"].map(MONTH_LABELS)
+                    all_cols = list(MONTH_LABELS.values())
+                else:  # Species × Season
+                    nmds_ts["_unit"] = nmds_ts["month"].map(_season_map)
+                    all_cols = list(SEASON_COLORS.keys())
+
+                nmds_pivot = nmds_ts.pivot_table(
+                    index="Com_Name", columns="_unit", values="timestamp",
+                    aggfunc="count", fill_value=0,
+                )
+                # Ensure all columns present
+                for c in all_cols:
+                    if c not in nmds_pivot.columns:
+                        nmds_pivot[c] = 0
+                nmds_pivot = nmds_pivot[all_cols]
+
+                # Normalise rows to proportions
+                row_sums = nmds_pivot.sum(axis=1).replace(0, 1)
+                nmds_norm = nmds_pivot.div(row_sums, axis=0)
+
+                species_list = nmds_norm.index.tolist()
+                coords, stress = compute_nmds(nmds_norm.values, tuple(species_list))
+
+                # Build result DataFrame with metadata
+                nmds_result = pd.DataFrame({
+                    "Species": species_list,
+                    "NMDS1": coords[:, 0],
+                    "NMDS2": coords[:, 1],
+                })
+
+                # Add metadata per species
+                sp_meta = nmds_df.groupby("Com_Name").agg(
+                    Diet=("Diet", lambda x: x.mode().iloc[0] if len(x.mode()) else "Unclassified"),
+                    UK_Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else "Unknown"),
+                    Detections=("Com_Name", "count"),
+                ).reset_index().rename(columns={"Com_Name": "Species"})
+
+                # Dominant time bucket
+                nmds_ts["_tb"] = nmds_ts["hour"].apply(assign_time_bucket)
+                tb_counts = nmds_ts.groupby(["Com_Name", "_tb"]).size().reset_index(name="n")
+                dom_tb = tb_counts.loc[tb_counts.groupby("Com_Name")["n"].idxmax()][["Com_Name", "_tb"]]
+                dom_tb.columns = ["Species", "Dominant_Time_Bucket"]
+
+                # Peak season
+                nmds_ts["_season"] = nmds_ts["month"].map(_season_map)
+                season_counts = nmds_ts.groupby(["Com_Name", "_season"]).size().reset_index(name="n")
+                peak_season = season_counts.loc[season_counts.groupby("Com_Name")["n"].idxmax()][["Com_Name", "_season"]]
+                peak_season.columns = ["Species", "Peak_Season"]
+
+                nmds_result = nmds_result.merge(sp_meta, on="Species", how="left")
+                nmds_result = nmds_result.merge(dom_tb, on="Species", how="left")
+                nmds_result = nmds_result.merge(peak_season, on="Species", how="left")
+
+                # Select colour column and colour map
+                if nmds_colour == "Diet":
+                    color_col = "Diet"
+                    color_map = DIET_COLORS
+                elif nmds_colour == "UK Status":
+                    color_col = "UK_Status"
+                    color_map = STATUS_COLORS
+                elif nmds_colour == "Peak Activity Time":
+                    color_col = "Dominant_Time_Bucket"
+                    color_map = TIME_BUCKET_COLORS
+                else:  # Peak Season
+                    color_col = "Peak_Season"
+                    color_map = SEASON_COLORS
+
+                fig_nmds = px.scatter(
+                    nmds_result,
+                    x="NMDS1", y="NMDS2",
+                    color=color_col,
+                    color_discrete_map=color_map,
+                    hover_name="Species",
+                    hover_data={
+                        "Diet": True,
+                        "UK_Status": True,
+                        "Dominant_Time_Bucket": True,
+                        "Peak_Season": True,
+                        "Detections": True,
+                        "NMDS1": ":.3f",
+                        "NMDS2": ":.3f",
+                    },
+                )
+                fig_nmds.update_traces(marker=dict(size=10, line=dict(width=1, color="rgba(26,36,22,0.3)")))
+                # The axes have no units; only distances between dots matter.
+                fig_nmds.update_xaxes(showticklabels=False, title="")
+                fig_nmds.update_yaxes(showticklabels=False, title="")
+                fig_nmds.update_layout(height=520)
+
+                # Draw convex hulls grouped by the dominant feature-matrix category
+                # (i.e. which column of the matrix each species peaks in)
+                from scipy.spatial import ConvexHull
+
+                # Determine each species' dominant matrix column
+                _dominant = nmds_pivot.idxmax(axis=1)  # Series: Com_Name -> column label
+                _dominant.name = "_dominant_matrix_cat"
+                nmds_result = nmds_result.merge(
+                    _dominant.reset_index().rename(columns={"Com_Name": "Species"}),
+                    on="Species", how="left",
+                )
+
+                # Pick hull colours and legend title based on the matrix type
+                if nmds_matrix == "Species × Peak Activity Time":
+                    _hull_colors = TIME_BUCKET_COLORS
+                    _hull_title = "Peak activity time"
+                elif nmds_matrix == "Species × Season":
+                    _hull_colors = SEASON_COLORS
+                    _hull_title = "Peak season"
+                elif nmds_matrix == "Species × Month":
+                    # Generate month colours from the heatmap scale
+                    _month_greens = [
+                        "#c8dfa0", "#aed48a", "#94c974", "#7aaa6a", "#6b9e5e",
+                        "#5c8c5c", "#4d7a4d", "#3e683e", "#2d5233", "#3e683e",
+                        "#5c8c5c", "#94c974",
+                    ]
+                    _hull_colors = {m: _month_greens[i] for i, m in enumerate(MONTH_LABELS.values())}
+                    _hull_title = "Peak month"
+
+                _hull_group_title = _hull_title
+                for group_name, grp in nmds_result.groupby("_dominant_matrix_cat"):
+                    if len(grp) < 3:
+                        continue
+                    pts = grp[["NMDS1", "NMDS2"]].values
+                    try:
+                        hull = ConvexHull(pts)
+                    except Exception:
+                        continue
+                    hull_idx = list(hull.vertices) + [hull.vertices[0]]
+                    base_color = _hull_colors.get(group_name, "#8c9c8c")
+                    fig_nmds.add_trace(go.Scatter(
+                        x=pts[hull_idx, 0], y=pts[hull_idx, 1],
+                        mode="lines",
+                        fill="toself",
+                        fillcolor=f"rgba({_hex_to_rgb(base_color)}, 0.10)",
+                        line=dict(color=base_color, width=1.5, dash="dot"),
+                        name=f"{group_name}",
+                        legendgroup=f"hull_{group_name}",
+                        legendgrouptitle_text=_hull_group_title,
+                        showlegend=True,
+                        hoverinfo="skip",
+                    ))
+                    _hull_group_title = None
+
+                st.plotly_chart(style_fig(fig_nmds), width="stretch")
+
+                if stress < 0.05:
+                    quality = "excellent"
+                elif stress < 0.1:
+                    quality = "good"
+                elif stress < 0.2:
+                    quality = "fair"
+                else:
+                    quality = "poor: treat the layout as a rough guide"
+                with st.expander("About this chart"):
+                    st.markdown(
+                        f"This is an **NMDS ordination** (non-metric multidimensional scaling) of "
+                        f"{len(species_list)} species. Each species' detections are turned into a profile "
+                        "(for example, its share of detections in each part of the day), and the chart "
+                        "places species so that similar profiles sit close together.\n\n"
+                        f"**How well the 2D layout fits:** stress {stress:.3f}, which is {quality}. "
+                        "Below 0.05 is excellent, below 0.1 good, below 0.2 fair."
+                    )
+
+            st.divider()
+
+            # ── Species Co-occurrence ──
+            st.subheader("Which birds turn up together")
+            st.caption(
+                "How often two species are recorded in the same hour (or day). Darker squares mean the pair "
+                "usually turn up together; 1.0 means the rarer of the two was never recorded without the other."
+            )
+            co1, co2 = st.columns(2)
+            co_topn = co1.slider("Number of species", 5, 25, 15, key="co_topn",
+                                 help="The most frequently recorded species are included.")
+            co_unit = co2.radio("Together means in the same", ["Hour", "Day"], horizontal=True, key="co_unit",
+                                help="Common garden birds are recorded almost every day, so 'Hour' shows more contrast.")
+
+            co_df = filtered.dropna(subset=["timestamp"]).copy()
+
+            if len(co_df) == 0:
+                st.info("No data available for co-occurrence analysis.")
+            else:
+                top_co = co_df["Com_Name"].value_counts().head(co_topn).index.tolist()
+                co_df = co_df[co_df["Com_Name"].isin(top_co)].copy()
+
+                if co_unit == "Day":
+                    co_df["unit"] = co_df["timestamp"].dt.date.astype(str)
+                else:
+                    co_df["unit"] = co_df["timestamp"].dt.strftime("%Y-%m-%d-%H")
+
+                presence = co_df.groupby(["unit", "Com_Name"]).size().unstack(fill_value=0)
+                presence = (presence > 0).astype(int)
+                # Ensure all top species are columns
+                for sp in top_co:
+                    if sp not in presence.columns:
+                        presence[sp] = 0
+                presence = presence[top_co]
+
+                dot = presence.T.values @ presence.values  # species x species
+                counts = presence.sum(axis=0).values
+                min_counts = np.minimum(counts[:, None], counts[None, :])
+                min_counts[min_counts == 0] = 1  # avoid division by zero
+                norm_co = dot / min_counts
+                np.fill_diagonal(norm_co, 0)
+
+                fig = px.imshow(
+                    norm_co,
+                    x=top_co, y=top_co,
+                    color_continuous_scale=HEATMAP_SCALE,
+                    labels={"color": "Together"},
+                    aspect="auto",
+                )
+                fig.update_traces(hovertemplate="%{y} + %{x}: %{z:.2f}<extra></extra>")
+                fig.update_layout(
+                    coloraxis_colorbar=dict(
+                        title="Together",
+                        tickfont=dict(size=11, color="#4a5c44"),
+                        title_font=dict(size=12, color="#4a5c44"),
+                        thickness=14,
+                    ),
+                )
+                fig.update_layout(height=max(420, co_topn * 28 + 120))
+                st.plotly_chart(style_fig(fig), width="stretch")
 
 # ── Nearby Sightings ─────────────────────────────────────────────────────
 elif page == "Nearby Sightings":
