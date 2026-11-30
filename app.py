@@ -760,13 +760,21 @@ def r2_client_from_settings(cfg):
     return r2_client(cfg["account_id"], cfg["access_key_id"], cfg["secret_access_key"])
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=900, show_spinner=False)
+def _fetch_clip_keys(account_id, access_key_id, secret_access_key, bucket, prefix):
+    """Clip keys from the manifest the Pi uploads each night (raises if it's missing).
+
+    Failures aren't cached by st.cache_data, so a missing manifest is retried on
+    the next page load instead of hiding playback until the cache expires.
+    """
+    obj = r2_client(account_id, access_key_id, secret_access_key).get_object(
+        Bucket=bucket, Key=f"{prefix}/manifest.json")
+    return frozenset(json.loads(obj["Body"].read())["clips"])
+
+
 def load_clip_keys(account_id, access_key_id, secret_access_key, bucket, prefix):
-    """Set of clip keys listed in the manifest the Pi uploads each night."""
     try:
-        obj = r2_client(account_id, access_key_id, secret_access_key).get_object(
-            Bucket=bucket, Key=f"{prefix}/manifest.json")
-        return frozenset(json.loads(obj["Body"].read())["clips"])
+        return _fetch_clip_keys(account_id, access_key_id, secret_access_key, bucket, prefix)
     except Exception:
         return frozenset()
 
