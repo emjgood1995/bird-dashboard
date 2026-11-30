@@ -2670,44 +2670,13 @@ page = st.sidebar.radio(
 )
 st.sidebar.divider()
 
-min_conf = st.sidebar.slider(
-    "Minimum Confidence",
-    float(detection_bounds(*db_signature)[2]),
-    float(detection_bounds(*db_signature)[3]),
-    float(detection_bounds(*db_signature)[2]),
-    help=(
-        "How sure BirdNET was of each identification. It starts at the lowest "
-        "confidence the recorder saves, so nothing is hidden by default. Raising it "
-        "hides less certain detections but also a lot of genuine ones. To remove a "
-        "misidentified species, mark it as 'False Positive' instead."
-    ),
-)
+def remembered(name, default):
+    return st.session_state.get(f"_keep_{name}", default)
 
-available_species_rows, _ = detection_dimensions(*db_signature, min_conf=min_conf)
-available_species = sorted({row[1] for row in available_species_rows if row[1] is not None})
 
-species_list = st.sidebar.multiselect(
-    "Select Species",
-    available_species,
-)
-
-status_species_rows, _ = detection_dimensions(
-    *db_signature,
-    min_conf=min_conf,
-    species=tuple(species_list),
-)
-status_sci_names = {row[0] for row in status_species_rows}
-available_statuses = sorted(
-    species_catalog.loc[
-        species_catalog["Sci_Name"].isin(status_sci_names),
-        "UK_Status",
-    ].dropna().unique()
-)
-
-status_list = st.sidebar.multiselect(
-    "UK Status",
-    available_statuses,
-)
+def remember(name, value):
+    st.session_state[f"_keep_{name}"] = value
+    return value
 
 
 def sci_names_for_statuses(selected_statuses=(), excluded_statuses=()):
@@ -2721,31 +2690,6 @@ def sci_names_for_statuses(selected_statuses=(), excluded_statuses=()):
     return tuple(sorted(species_catalog.loc[status_mask, "Sci_Name"].dropna().unique()))
 
 
-selected_status_sci_names = sci_names_for_statuses(tuple(status_list))
-
-# Garden News has its own date controls, so the period filters are hidden there.
-# Their last values are remembered so they come back unchanged on other pages.
-show_period_filters = page != "Garden News"
-
-
-def remembered(name, default):
-    return st.session_state.get(f"_keep_{name}", default)
-
-
-def remember(name, value):
-    st.session_state[f"_keep_{name}"] = value
-    return value
-
-
-date_bounds = detection_bounds(
-    *db_signature,
-    min_conf=min_conf,
-    species=tuple(species_list),
-    sci_names=selected_status_sci_names,
-)
-min_date = pd.to_datetime(date_bounds[0]).date()
-max_date = pd.to_datetime(date_bounds[1]).date()
-
 MONTHS_FULL = [
     (1, "January"), (2, "February"), (3, "March"), (4, "April"),
     (5, "May"), (6, "June"), (7, "July"), (8, "August"),
@@ -2753,87 +2697,123 @@ MONTHS_FULL = [
 ]
 month_num_by_name = {n: m for m, n in MONTHS_FULL}
 month_names_list  = [name for _, name in MONTHS_FULL]
+SEASON_MONTHS = {
+    "Spring": (3, 4, 5),
+    "Summer": (6, 7, 8),
+    "Autumn": (9, 10, 11),
+    "Winter": (12, 1, 2),
+}
+SEASON_LABELS = {
+    "Spring": "Spring (Mar–May)",
+    "Summer": "Summer (Jun–Aug)",
+    "Autumn": "Autumn (Sep–Nov)",
+    "Winter": "Winter (Dec–Feb)",
+}
+
+# ── When ──
+# Garden News has its own date controls, so these are hidden there. Their
+# last values are remembered so they come back unchanged on other pages.
+show_period_filters = page != "Garden News"
+conf_floor, conf_ceiling = (float(v) for v in detection_bounds(*db_signature)[2:4])
+data_first = pd.to_datetime(detection_bounds(*db_signature)[0]).date()
+data_last = pd.to_datetime(detection_bounds(*db_signature)[1]).date()
+data_years = list(range(data_last.year, data_first.year - 1, -1))
+
+period_options = ["All time", "Last 30 days", "Last 12 months"] + [str(y) for y in data_years] + ["Custom dates…"]
+time_of_year_options = ["Any time of year"] + list(SEASON_MONTHS) + month_names_list
 
 if show_period_filters:
-    st.sidebar.subheader("Date Range")
-    kept_range = remembered("date_range", (min_date, max_date))
-    if isinstance(kept_range, (tuple, list)):
-        kept_range = tuple(min(max(d, min_date), max_date) for d in kept_range)
-    date_range = remember("date_range", st.sidebar.date_input(
-        "Select Date Range",
-        kept_range,
-        min_value=min_date,
-        max_value=max_date,
-        key="date_range",
+    st.sidebar.subheader("📅 When")
+    kept_period = remembered("period", "All time")
+    period = remember("period", st.sidebar.selectbox(
+        "Period", period_options,
+        index=period_options.index(kept_period) if kept_period in period_options else 0,
+        key="period",
+        help="'Last 30 days' and 'Last 12 months' count back from the latest recording.",
+    ))
+    if period == "Custom dates…":
+        kept_range = remembered("custom_range", (data_first, data_last))
+        kept_range = tuple(min(max(d, data_first), data_last) for d in kept_range)
+        custom_range = st.sidebar.date_input(
+            "From – to", kept_range, min_value=data_first, max_value=data_last,
+            key="custom_range", format="DD/MM/YYYY",
+        )
+        # While picking, the date input briefly holds only the start date.
+        if isinstance(custom_range, (tuple, list)) and len(custom_range) == 2:
+            remember("custom_range", tuple(custom_range))
+    kept_toy = remembered("time_of_year", "Any time of year")
+    time_of_year = remember("time_of_year", st.sidebar.selectbox(
+        "Time of year", time_of_year_options,
+        index=time_of_year_options.index(kept_toy) if kept_toy in time_of_year_options else 0,
+        format_func=lambda v: SEASON_LABELS.get(v, v),
+        key="time_of_year",
+        help="Limit to one season or month, across every year in the period.",
     ))
 else:
-    date_range = remembered("date_range", (min_date, max_date))
+    st.sidebar.subheader("📅 When")
+    st.sidebar.caption("Garden News has its own date controls at the top of the page.")
+    period = remembered("period", "All time")
+    time_of_year = remembered("time_of_year", "Any time of year")
 
-if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
-    start_date, end_date = date_range
-elif isinstance(date_range, (tuple, list)):
-    start_date = end_date = date_range[0]
+if period == "Last 30 days":
+    start_date, end_date = data_last - datetime.timedelta(days=29), data_last
+elif period == "Last 12 months":
+    start_date, end_date = data_last - datetime.timedelta(days=364), data_last
+elif period.isdigit():
+    start_date = max(datetime.date(int(period), 1, 1), data_first)
+    end_date = min(datetime.date(int(period), 12, 31), data_last)
+elif period == "Custom dates…":
+    start_date, end_date = remembered("custom_range", (data_first, data_last))
 else:
-    start_date = end_date = date_range
+    start_date, end_date = data_first, data_last
 
-year_options = ["All years", "Select years"]
-season_options = ["All", "Spring", "Summer", "Autumn", "Winter"]
-month_options = ["All months", "Choose month"]
-if show_period_filters:
-    st.sidebar.subheader("Year / Season / Month")
-    _, _years_available = detection_dimensions(
-        *db_signature,
-        min_conf=min_conf,
-        species=tuple(species_list),
-        sci_names=selected_status_sci_names,
-        start_date=start_date,
-        end_date=end_date,
+if time_of_year in SEASON_MONTHS:
+    selected_months = SEASON_MONTHS[time_of_year]
+elif time_of_year in month_num_by_name:
+    selected_months = (month_num_by_name[time_of_year],)
+else:
+    selected_months = ()
+selected_years = []
+
+# ── Which birds ──
+active_bird_filters = sum([
+    bool(st.session_state.get("f_species")),
+    bool(st.session_state.get("f_status")),
+    st.session_state.get("f_min_conf", conf_floor) > conf_floor,
+    not st.session_state.get("f_exclude", True),
+])
+with st.sidebar.expander(
+    "🐦 Filter birds" + (f" ({active_bird_filters} active)" if active_bird_filters else ""),
+    expanded=False,
+):
+    available_species_rows, _ = detection_dimensions(*db_signature)
+    available_species = sorted({row[1] for row in available_species_rows if row[1] is not None})
+    species_list = st.multiselect("Species", available_species, key="f_species",
+                                  placeholder="All species")
+    status_species_rows, _ = detection_dimensions(*db_signature, species=tuple(species_list))
+    status_sci_names = {row[0] for row in status_species_rows}
+    available_statuses = sorted(
+        species_catalog.loc[species_catalog["Sci_Name"].isin(status_sci_names), "UK_Status"].dropna().unique()
     )
-    _years_available = list(_years_available)
-    year_mode = remember("year_mode", st.sidebar.selectbox(
-        "Years", year_options, index=year_options.index(remembered("year_mode", "All years")), key="year_mode"))
-    selected_years = []
-    if year_mode == "Select years":
-        kept_years = [y for y in remembered("selected_years", _years_available[-1:]) if y in _years_available]
-        selected_years = remember("selected_years", st.sidebar.multiselect(
-            "Choose years", _years_available, default=kept_years, key="selected_years"))
-    selected_season = remember("season", st.sidebar.selectbox(
-        "Season", season_options, index=season_options.index(remembered("season", "All")), key="season"))
-    month_mode = remember("month_mode", st.sidebar.selectbox(
-        "Months", month_options, index=month_options.index(remembered("month_mode", "All months")), key="month_mode"))
-    chosen_month = None
-    if month_mode == "Choose month":
-        chosen_month = remember("chosen_month", st.sidebar.selectbox(
-            "Choose month value", month_names_list,
-            index=month_names_list.index(remembered("chosen_month", "January")), key="chosen_month"))
-else:
-    year_mode = remembered("year_mode", "All years")
-    selected_years = remembered("selected_years", []) if year_mode == "Select years" else []
-    selected_season = remembered("season", "All")
-    month_mode = remembered("month_mode", "All months")
-    chosen_month = remembered("chosen_month", None) if month_mode == "Choose month" else None
+    status_list = st.multiselect("UK status", available_statuses, key="f_status",
+                                 placeholder="All statuses")
+    min_conf = st.slider(
+        "Minimum confidence", conf_floor, conf_ceiling, conf_floor, key="f_min_conf",
+        help=(
+            "How sure BirdNET was of each identification. It starts at the lowest "
+            "confidence the recorder saves, so nothing is hidden by default. Raising it "
+            "hides less certain detections but also a lot of genuine ones. To remove a "
+            "misidentified species, mark it as 'False Positive' instead."
+        ),
+    )
+    exclude_review = st.checkbox(
+        "Hide unconfirmed and false-positive species", value=True, key="f_exclude",
+        help="Leaves out species marked 'Review Recording' or 'False Positive' on the Data Quality page.",
+    )
 
-st.sidebar.divider()
-
-exclude_review = st.sidebar.checkbox("Exclude 'Review Recording' & 'False Positive'", value=True)
+selected_status_sci_names = sci_names_for_statuses(tuple(status_list))
 excluded_statuses = ("Review Recording", "False Positive") if exclude_review else ()
 filtered_status_sci_names = sci_names_for_statuses(tuple(status_list), excluded_statuses)
-
-selected_months = ()
-if selected_season != "All":
-    selected_months = {
-        "Spring": (3, 4, 5),
-        "Summer": (6, 7, 8),
-        "Autumn": (9, 10, 11),
-        "Winter": (12, 1, 2),
-    }[selected_season]
-if month_mode == "Choose month" and chosen_month:
-    chosen_month_number = month_num_by_name[chosen_month]
-    selected_months = (
-        (chosen_month_number,)
-        if not selected_months or chosen_month_number in selected_months
-        else (-1,)
-    )
 
 query_common = {
     "min_conf": min_conf,
