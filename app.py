@@ -2613,7 +2613,7 @@ st.sidebar.header("Explore")
 
 _pages = [
     "Garden News",
-    "Overview",
+    "Trends",
     "Community",
     "NMDS",
     "Dawn Chorus Overview",
@@ -3176,240 +3176,192 @@ if page == "Garden News":
                 species_table["Last"] = species_table["Last"].dt.strftime(fmt)
                 st.dataframe(species_table, hide_index=True, use_container_width=True)
 
-# ── Overview ────────────────────────────────────────────────────────────────
-elif page == "Overview":
-    top = (
-        filtered["Com_Name"].value_counts()
-        .head(20)
-        .reset_index()
-    )
-    top.columns = ["Species", "Count"]
-    top = top.sort_values("Count", ascending=True)  # most common at top of chart
-
-    fig = px.bar(
-        top, x="Count", y="Species", orientation="h",
-        title="Top 20 Most Common Species",
-        color="Count",
-        color_continuous_scale=[[0, "#a3c47a"], [1, "#2d5233"]],
-        labels={"Count": "Detections", "Species": ""},
-    )
-    fig.update_coloraxes(showscale=False)
-    fig.update_traces(marker_line_width=0)
-    st.plotly_chart(style_fig(fig), width="stretch")
-
-    st.divider()
-
-    # ── New Arrival Alerts ──
-    st.subheader("New Arrival Alerts")
-
-    na_df = filtered.dropna(subset=["timestamp"]).copy()
-    na_df["year"] = na_df["timestamp"].dt.year
-
-    available_years = sorted(na_df["year"].dropna().unique())
-    if len(available_years) == 0:
-        st.info("No data available for new arrival analysis.")
+# ── Trends ──────────────────────────────────────────────────────────────────
+elif page == "Trends":
+    tr_df = filtered.dropna(subset=["timestamp"]).copy()
+    if tr_df.empty:
+        st.info("No detections match the current filters.")
     else:
-        na_years = st.multiselect(
-            "Years to inspect", available_years,
-            default=[available_years[-1]], key="na_years",
+        tr_df["year"] = tr_df["timestamp"].dt.year.astype(int)
+        tr_years = sorted(tr_df["year"].unique())
+        multi_year = len(tr_years) >= 2
+
+        ctrl1, ctrl2 = st.columns([1, 1])
+        with ctrl1:
+            tr_res = st.radio("Group by", ["Week", "Month"], horizontal=True, key="trends_res")
+        compare_years = False
+        if multi_year:
+            with ctrl2:
+                compare_years = st.toggle(
+                    "Compare years", value=False, key="trends_compare_years",
+                    help="Overlay each year on the same January–December axis.",
+                )
+        freq = "W" if tr_res == "Week" else "M"
+        tr_df["period"] = tr_df["timestamp"].dt.to_period(freq).dt.start_time
+        # Position within the year, used when comparing years.
+        tr_df["season_pos"] = tr_df["week"] if tr_res == "Week" else tr_df["month"]
+        season_axis = (
+            dict(title="Week of year", dtick=4)
+            if tr_res == "Week"
+            else dict(title="Month", tickmode="array",
+                      tickvals=list(MONTH_LABELS.keys()), ticktext=list(MONTH_LABELS.values()))
         )
-        if not na_years:
-            st.info("Select at least one year.")
+        unit = tr_res.lower()
+
+        # ── Activity over time ──
+        st.subheader("Activity over time")
+        tr_metric = st.radio(
+            "Show", ["Detections", "Species"], horizontal=True, key="trends_metric",
+            label_visibility="collapsed",
+        )
+
+        def agg_metric(df, cols):
+            if tr_metric == "Species":
+                return df.groupby(cols)["Com_Name"].nunique().reset_index(name="Value")
+            return df.groupby(cols).size().reset_index(name="Value")
+
+        y_label = f"Species per {unit}" if tr_metric == "Species" else f"Detections per {unit}"
+        if compare_years:
+            act = agg_metric(tr_df, ["year", "season_pos"])
+            act["Year"] = act["year"].astype(str)
+            fig = px.line(act, x="season_pos", y="Value", color="Year", markers=True,
+                          labels={"Value": y_label}, color_discrete_sequence=NATURE_PALETTE)
+            fig.update_layout(xaxis=season_axis)
         else:
-            first_det = (
-                na_df.groupby(["Com_Name", "year"])["timestamp"]
-                .min()
-                .reset_index(name="First_Seen")
-            )
-            first_det["First_Seen_Date"] = first_det["First_Seen"].dt.date
-
-            # Compute the earliest year each species was ever seen
-            ever_first = first_det.groupby("Com_Name")["year"].min().reset_index(name="First_Year_Ever")
-            first_det = first_det.merge(ever_first, on="Com_Name", how="left")
-            first_det["New_Species"] = first_det["year"] == first_det["First_Year_Ever"]
-
-            display_df = first_det[first_det["year"].isin(na_years)].copy()
-            display_df = display_df.sort_values("First_Seen_Date")
-
-            cols = st.columns(len(na_years))
-            for i, yr in enumerate(sorted(na_years)):
-                yr_new = display_df[(display_df["year"] == yr) & (display_df["New_Species"])]
-                cols[i].metric(f"New arrivals {yr}", len(yr_new))
-
-            st.dataframe(
-                display_df[["Com_Name", "year", "First_Seen_Date", "New_Species"]]
-                .rename(columns={"Com_Name": "Species", "year": "Year",
-                                 "First_Seen_Date": "First Seen", "New_Species": "New Species"}),
-                hide_index=True,
-            )
-
-    st.divider()
-
-    # ── Year List Progress ──
-    st.subheader("Year List Progress")
-
-    yl_df = filtered.dropna(subset=["timestamp"]).copy()
-    yl_df["year"] = yl_df["timestamp"].dt.year
-    yl_years_avail = sorted(yl_df["year"].dropna().unique())
-
-    if len(yl_years_avail) < 1:
-        st.info("No data available for year list progress.")
-    else:
-        default_yl = yl_years_avail[-2:] if len(yl_years_avail) >= 2 else yl_years_avail
-        yl_years = st.multiselect(
-            "Years to compare", yl_years_avail,
-            default=default_yl, key="yl_years",
-        )
-        if not yl_years:
-            st.info("Select at least one year.")
-        else:
-            yl_df = yl_df[yl_df["year"].isin(yl_years)].copy()
-            yl_df["doy"] = yl_df["timestamp"].dt.dayofyear
-
-            first_doy = yl_df.groupby(["year", "Com_Name"])["doy"].min().reset_index(name="First_DOY")
-
-            cumul_rows = []
-            for yr in sorted(yl_years):
-                yr_data = first_doy[first_doy["year"] == yr].sort_values("First_DOY")
-                for doy_val in range(1, 367):
-                    count = (yr_data["First_DOY"] <= doy_val).sum()
-                    cumul_rows.append({"Year": str(int(yr)), "Day_of_Year": doy_val, "Cumulative_Species": count})
-            cumul_df = pd.DataFrame(cumul_rows)
-
-            fig = px.line(
-                cumul_df, x="Day_of_Year", y="Cumulative_Species",
-                color="Year",
-                title="Cumulative Species by Day of Year",
-                labels={"Day_of_Year": "Day of year", "Cumulative_Species": "Cumulative species", "Year": "Year"},
-                color_discrete_sequence=NATURE_PALETTE,
-            )
-            fig.update_traces(line=dict(width=2))
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-    st.divider()
-
-    # ── Detection Trends (Yearly / Monthly / Weekly) ──
-    st.subheader("Detection Trends")
-
-    trends_metric = st.radio(
-        "Metric", ["Total Detections", "Unique Species"],
-        horizontal=True, key="trends_metric",
-    )
-    _tm_species = trends_metric == "Unique Species"
-    _tm_ylabel = "Species" if _tm_species else "Detections"
-
-    def _trend_agg(df, groupby_cols):
-        """Aggregate by size or nunique(Com_Name) based on metric toggle."""
-        if _tm_species:
-            return df.groupby(groupby_cols)["Com_Name"].nunique().reset_index(name="Count")
-        return df.groupby(groupby_cols).size().reset_index(name="Count")
-
-    def _trend_title(base):
-        suffix = " \u00b7 Unique Species" if _tm_species else ""
-        return f"{base}{suffix}"
-
-    # Yearly
-    yearly = filtered.dropna(subset=["timestamp"]).copy()
-    yearly = _trend_agg(yearly, "year")
-    yearly["year"] = yearly["year"].astype(int)
-    fig = px.area(
-        yearly, x="year", y="Count",
-        title=_trend_title("Yearly Detection Trends"),
-        labels={"year": "Year", "Count": _tm_ylabel},
-    )
-    fig.update_traces(
-        line=dict(color=PRIMARY, width=2),
-        fillcolor="rgba(61,107,68,0.14)",
-        marker=dict(size=6, color=PRIMARY),
-        mode="lines+markers",
-    )
-    fig.update_layout(xaxis=dict(dtick=1))
-    st.plotly_chart(style_fig(fig), width="stretch")
-
-    # Monthly & Weekly — with optional year comparison
-    trends_df = filtered.dropna(subset=["timestamp"]).copy()
-    trends_df["year"] = trends_df["timestamp"].dt.year.astype(int)
-    trends_years_avail = sorted(trends_df["year"].dropna().unique())
-
-    trends_cmp = st.checkbox("Compare years", value=False, key="trends_cmp_years")
-
-    if trends_cmp and len(trends_years_avail) >= 2:
-        default_trends_yrs = trends_years_avail[-2:] if len(trends_years_avail) >= 2 else trends_years_avail
-        trends_years = st.multiselect(
-            "Years to compare", trends_years_avail,
-            default=default_trends_yrs, key="trends_years",
-        )
-        if not trends_years:
-            st.info("Select at least one year.")
-        else:
-            t_df = trends_df[trends_df["year"].isin(trends_years)].copy()
-
-            # Monthly by year
-            monthly_yr = _trend_agg(t_df, ["year", "month"])
-            monthly_yr["Year"] = monthly_yr["year"].astype(str)
-            fig = px.line(
-                monthly_yr, x="month", y="Count", color="Year",
-                title=_trend_title("Monthly Detection Trends by Year"),
-                labels={"month": "Month", "Count": _tm_ylabel, "Year": "Year"},
-                color_discrete_sequence=NATURE_PALETTE,
-                markers=True,
-            )
-            fig.update_traces(line=dict(width=2), marker=dict(size=5))
-            fig.update_layout(xaxis=dict(
-                dtick=1,
-                tickmode="array",
-                tickvals=list(MONTH_LABELS.keys()),
-                ticktext=list(MONTH_LABELS.values()),
-            ))
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-            # Weekly by year
-            weekly_yr = _trend_agg(t_df, ["year", "week"])
-            weekly_yr["Year"] = weekly_yr["year"].astype(str)
-            fig = px.line(
-                weekly_yr, x="week", y="Count", color="Year",
-                title=_trend_title("Weekly Detection Trends by Year"),
-                labels={"week": "Week of year", "Count": _tm_ylabel, "Year": "Year"},
-                color_discrete_sequence=NATURE_PALETTE,
-                markers=True,
-            )
-            fig.update_traces(line=dict(width=2), marker=dict(size=4))
-            st.plotly_chart(style_fig(fig), width="stretch")
-    else:
-        # Monthly — aggregated
-        monthly = _trend_agg(filtered, "month")
-        fig = px.area(
-            monthly, x="month", y="Count",
-            title=_trend_title("Monthly Detection Trends"),
-            labels={"month": "Month", "Count": _tm_ylabel},
-        )
-        fig.update_traces(
-            line=dict(color=TERTIARY, width=2),
-            fillcolor="rgba(184,144,64,0.14)",
-            marker=dict(size=6, color=TERTIARY),
-            mode="lines+markers",
-        )
-        fig.update_layout(xaxis=dict(
-            dtick=1,
-            tickmode="array",
-            tickvals=list(MONTH_LABELS.keys()),
-            ticktext=list(MONTH_LABELS.values()),
-        ))
+            act = agg_metric(tr_df, ["period"])
+            # The current week/month isn't over yet, so its total would look like a drop.
+            current_period = pd.Timestamp.today().to_period(freq).start_time
+            act = act[act["period"] < current_period]
+            fig = px.area(act, x="period", y="Value", labels={"period": "", "Value": y_label})
+            fig.update_traces(line=dict(color=PRIMARY, width=2), fillcolor="rgba(61,107,68,0.14)",
+                              mode="lines+markers", marker=dict(size=5, color=PRIMARY))
+        fig.update_layout(height=340)
         st.plotly_chart(style_fig(fig), width="stretch")
 
-        # Weekly — aggregated
-        weekly = _trend_agg(filtered, "week")
-        fig = px.area(
-            weekly, x="week", y="Count",
-            title=_trend_title("Weekly Detection Trends"),
-            labels={"week": "Week of year", "Count": _tm_ylabel},
+        if multi_year and not compare_years:
+            yearly = agg_metric(tr_df, ["year"])
+            cols = st.columns(min(len(yearly), 6))
+            for col, (_, row) in zip(cols, yearly.tail(6).iterrows()):
+                col.metric(f"{tr_metric} in {int(row['year'])}", f"{int(row['Value']):,}")
+
+        st.divider()
+
+        # ── Most common species ──
+        st.subheader("Most common species")
+        top = tr_df["Com_Name"].value_counts().head(20).rename_axis("Species").reset_index(name="Detections")
+        fig = px.bar(top.sort_values("Detections"), x="Detections", y="Species", orientation="h",
+                     color="Detections", color_continuous_scale=[[0, "#a3c47a"], [1, "#2d5233"]],
+                     labels={"Species": ""})
+        fig.update_coloraxes(showscale=False)
+        fig.update_traces(marker_line_width=0)
+        fig.update_layout(height=max(360, len(top) * 24 + 60))
+        st.plotly_chart(style_fig(fig), width="stretch")
+
+        st.divider()
+
+        # ── Year list ──
+        st.subheader("Year list")
+        st.caption("How many different species have been recorded so far each year.")
+        tr_df["doy"] = tr_df["timestamp"].dt.dayofyear
+        first_seen = (
+            tr_df.groupby(["year", "Com_Name"])["timestamp"].min().reset_index(name="First seen")
         )
-        fig.update_traces(
-            line=dict(color=SECONDARY, width=2),
-            fillcolor="rgba(74,112,144,0.14)",
-            marker=dict(size=5, color=SECONDARY),
-            mode="lines+markers",
+        first_year_ever = first_seen.groupby("Com_Name")["year"].transform("min")
+        first_seen["New to the garden"] = first_seen["year"] == first_year_ever
+        first_seen["doy"] = first_seen["First seen"].dt.dayofyear
+
+        latest_year = tr_years[-1]
+        latest = first_seen[first_seen["year"] == latest_year]
+        m1, m2 = st.columns(2)
+        m1.metric(f"Species in {latest_year}", f"{len(latest):,}")
+        if multi_year:
+            m2.metric(f"New to the garden in {latest_year}", f"{int(latest['New to the garden'].sum()):,}",
+                      help="Species never recorded in any earlier year.")
+
+        curve_rows = []
+        for yr in tr_years:
+            doys = np.sort(first_seen.loc[first_seen["year"] == yr, "doy"].to_numpy())
+            # Start the line when recording began that year, not on 1 January.
+            for d in range(int(doys[0]), 367):
+                curve_rows.append({"Year": str(yr), "Day of year": d,
+                                   "Species": int(np.searchsorted(doys, d, side="right"))})
+        curve = pd.DataFrame(curve_rows)
+        # Don't draw the current year's line past today.
+        today = datetime.date.today()
+        curve = curve[~((curve["Year"] == str(today.year)) & (curve["Day of year"] > today.timetuple().tm_yday))]
+        fig = px.line(curve, x="Day of year", y="Species", color="Year",
+                      color_discrete_sequence=NATURE_PALETTE)
+        fig.update_traces(line=dict(width=2.5))
+        fig.update_layout(
+            height=320, showlegend=multi_year,
+            xaxis=dict(tickmode="array",
+                       tickvals=[1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335],
+                       ticktext=list(MONTH_LABELS.values()), title=""),
         )
+        st.plotly_chart(style_fig(fig), width="stretch")
+
+        with st.expander(f"First sighting of each species in {latest_year}"):
+            table = latest.sort_values("First seen")[["Com_Name", "First seen", "New to the garden"]]
+            table = table.rename(columns={"Com_Name": "Species"})
+            table["First seen"] = table["First seen"].dt.strftime("%d %b %Y")
+            if not multi_year:
+                table = table.drop(columns="New to the garden")
+            st.dataframe(table, hide_index=True, use_container_width=True)
+
+        st.divider()
+
+        # ── Community make-up ──
+        st.subheader("Community make-up")
+        st.caption(f"How many different species from each group were recorded each {unit}.")
+        comp_mode = st.radio("Group species by", ["UK Status", "Diet"], horizontal=True, key="comp_over_time")
+        comp_col = "UK_Status" if comp_mode == "UK Status" else "Diet"
+        comp = tr_df.groupby(["period", comp_col])["Com_Name"].nunique().reset_index(name="Species")
+        group_order = comp.groupby(comp_col)["Species"].sum().sort_values(ascending=False).index.tolist()
+        cmap = status_color_map(comp[comp_col].unique()) if comp_col == "UK_Status" else DIET_COLORS
+        fig = px.bar(comp, x="period", y="Species", color=comp_col, color_discrete_map=cmap,
+                     category_orders={comp_col: group_order},
+                     labels={"period": "", "Species": f"Species per {unit}", comp_col: comp_mode})
+        fig.update_traces(marker_line_width=0)
+        fig.update_layout(height=360, barmode="stack", bargap=0.1)
+        st.plotly_chart(style_fig(fig), width="stretch")
+
+        st.divider()
+
+        # ── Diversity ──
+        st.subheader("Diversity")
+        div_index = st.radio(
+            "Index", ["Shannon", "Simpson"], horizontal=True, key="div_index",
+            help=(
+                "Both indices rise when there are more species and when detections are spread "
+                "evenly between them, rather than dominated by a few. Shannon is more sensitive "
+                "to rare species; Simpson to the commonest ones."
+            ),
+        )
+        st.caption(
+            "Higher means a richer, more even mix of species. A drop can mean fewer species, "
+            "or one or two species dominating the recordings."
+        )
+
+        def diversity(counts):
+            p = counts / counts.sum()
+            return float(-(p * np.log(p)).sum()) if div_index == "Shannon" else float(1 - (p ** 2).sum())
+
+        group_cols = ["year", "season_pos"] if compare_years else ["period"]
+        div = (
+            tr_df.groupby(group_cols)["Com_Name"]
+            .apply(lambda s: diversity(s.value_counts().to_numpy(dtype=float)))
+            .reset_index(name="Index")
+        )
+        y_title = "Shannon index (H′)" if div_index == "Shannon" else "Simpson index (1 − D)"
+        if compare_years:
+            div["Year"] = div["year"].astype(str)
+            fig = px.line(div, x="season_pos", y="Index", color="Year", markers=True,
+                          labels={"Index": y_title}, color_discrete_sequence=NATURE_PALETTE)
+            fig.update_layout(xaxis=season_axis)
+        else:
+            fig = px.line(div, x="period", y="Index", markers=True, labels={"period": "", "Index": y_title})
+            fig.update_traces(line=dict(color=SECONDARY, width=2), marker=dict(size=5, color=SECONDARY))
+        fig.update_layout(height=320)
         st.plotly_chart(style_fig(fig), width="stretch")
 
 # ── Community ──────────────────────────────────────────────────────
@@ -3730,65 +3682,6 @@ elif page == "Community":
 
     st.divider()
 
-    # ── Status / Diet Over Time ──
-    st.subheader("Composition Over Time")
-
-    comp_mode = st.radio("Breakdown by", ["UK Status", "Diet"], horizontal=True, key="comp_over_time")
-
-    tmp = filtered.dropna(subset=["timestamp"]).copy()
-
-    if comp_mode == "UK Status":
-        comp_col = "UK_Status"
-        comp_label = "UK Status"
-        comp_month = (
-            tmp.groupby(["month", comp_col])
-            .size()
-            .reset_index(name="Count")
-        )
-        comp_month["Percent"] = (
-            comp_month.groupby("month")["Count"]
-            .transform(lambda x: (x / x.sum()) * 100)
-        )
-        cmap = status_color_map(comp_month[comp_col].unique())
-        fig = px.area(
-            comp_month,
-            x="month", y="Percent",
-            color=comp_col,
-            title="Monthly Status Composition",
-            labels={"month": "Month", "Percent": "% of detections", comp_col: comp_label},
-            color_discrete_map=cmap,
-        )
-    else:
-        comp_col = "Diet"
-        comp_label = "Diet"
-        comp_month = (
-            tmp.groupby(["month", comp_col])
-            .size()
-            .reset_index(name="Count")
-        )
-        comp_month["Percent"] = (
-            comp_month.groupby("month")["Count"]
-            .transform(lambda x: (x / x.sum()) * 100)
-        )
-        fig = px.area(
-            comp_month,
-            x="month", y="Percent",
-            color=comp_col,
-            title="Monthly Diet Composition",
-            labels={"month": "Month", "Percent": "% of detections", comp_col: comp_label},
-            color_discrete_map=DIET_COLORS,
-        )
-
-    fig.update_layout(xaxis=dict(
-        dtick=1,
-        tickmode="array",
-        tickvals=list(MONTH_LABELS.keys()),
-        ticktext=list(MONTH_LABELS.values()),
-    ))
-    st.plotly_chart(style_fig(fig), width="stretch")
-
-    st.divider()
-
     # ── Species Co-occurrence ──
     st.subheader("Species Co-occurrence")
 
@@ -3841,139 +3734,6 @@ elif page == "Community":
         )
         st.plotly_chart(style_fig(fig), width="stretch")
 
-    st.divider()
-
-    # ── Diversity Indices ──
-    st.subheader("Diversity Indices")
-
-    div_df = filtered.dropna(subset=["timestamp"]).copy()
-    div_df["year"] = div_df["timestamp"].dt.year.astype(int)
-    div_years_avail = sorted(div_df["year"].dropna().unique())
-
-    div_cmp = st.checkbox("Compare years", value=False, key="div_cmp_years")
-
-    if len(div_df) == 0:
-        st.info("No data available for diversity index computation.")
-    elif div_cmp and len(div_years_avail) >= 2:
-        default_div_yrs = div_years_avail[-2:] if len(div_years_avail) >= 2 else div_years_avail
-        div_years = st.multiselect(
-            "Years to compare", div_years_avail,
-            default=default_div_yrs, key="div_years",
-        )
-        if not div_years:
-            st.info("Select at least one year.")
-        else:
-            d_df = div_df[div_df["year"].isin(div_years)].copy()
-
-            # Compute indices per year × month
-            div_rows = []
-            for yr in sorted(div_years):
-                for m in range(1, 13):
-                    p_df = d_df[(d_df["year"] == yr) & (d_df["month"] == m)]
-                    counts = p_df["Com_Name"].value_counts().to_numpy(dtype=np.int64)
-                    total = counts.sum()
-                    richness = len(counts)
-                    if total > 0 and richness > 0:
-                        proportions = counts / total
-                        shannon = -np.sum(proportions * np.log(proportions))
-                        simpson = 1 - np.sum(proportions ** 2)
-                    else:
-                        shannon = 0.0
-                        simpson = 0.0
-                    div_rows.append({"Year": str(yr), "month": m, "Shannon_H": shannon,
-                                     "Simpson_1D": simpson, "Unique_Species": richness})
-            div_result = pd.DataFrame(div_rows)
-
-            _month_tick = dict(dtick=1, tickmode="array",
-                               tickvals=list(MONTH_LABELS.keys()),
-                               ticktext=list(MONTH_LABELS.values()))
-
-            fig_h = px.line(
-                div_result, x="month", y="Shannon_H", color="Year",
-                title="Shannon Diversity (H') by Year",
-                labels={"month": "Month", "Shannon_H": "H'", "Year": "Year"},
-                color_discrete_sequence=NATURE_PALETTE,
-                markers=True,
-            )
-            fig_h.update_traces(line=dict(width=2), marker=dict(size=5))
-            fig_h.update_layout(xaxis=_month_tick)
-            st.plotly_chart(style_fig(fig_h), width="stretch")
-
-            fig_s = px.line(
-                div_result, x="month", y="Simpson_1D", color="Year",
-                title="Simpson's Diversity (1-D) by Year",
-                labels={"month": "Month", "Simpson_1D": "1-D", "Year": "Year"},
-                color_discrete_sequence=NATURE_PALETTE,
-                markers=True,
-            )
-            fig_s.update_traces(line=dict(width=2), marker=dict(size=5))
-            fig_s.update_layout(xaxis=_month_tick)
-            st.plotly_chart(style_fig(fig_s), width="stretch")
-
-            fig_r = px.line(
-                div_result, x="month", y="Unique_Species", color="Year",
-                title="Unique Species per Month by Year",
-                labels={"month": "Month", "Unique_Species": "Unique species", "Year": "Year"},
-                color_discrete_sequence=NATURE_PALETTE,
-                markers=True,
-            )
-            fig_r.update_traces(line=dict(width=2), marker=dict(size=5))
-            fig_r.update_layout(xaxis=_month_tick)
-            st.plotly_chart(style_fig(fig_r), width="stretch")
-    else:
-        div_res = st.radio("Time resolution", ["Month", "Week"], horizontal=True, key="div_res")
-
-        if div_res == "Month":
-            div_df["period"] = div_df["timestamp"].dt.to_period("M").astype(str)
-        else:
-            div_df["period"] = (
-                div_df["timestamp"].dt.isocalendar().year.astype(str) + "-W"
-                + div_df["timestamp"].dt.isocalendar().week.astype(str).str.zfill(2)
-            )
-
-        periods = sorted(div_df["period"].unique())
-        div_rows = []
-        for p in periods:
-            p_df = div_df[div_df["period"] == p]
-            counts = p_df["Com_Name"].value_counts().to_numpy(dtype=np.int64)
-            total = counts.sum()
-            richness = len(counts)
-            if total > 0 and richness > 0:
-                proportions = counts / total
-                shannon = -np.sum(proportions * np.log(proportions))
-                simpson = 1 - np.sum(proportions ** 2)
-            else:
-                shannon = 0.0
-                simpson = 0.0
-            div_rows.append({"Period": p, "Shannon_H": shannon, "Simpson_1D": simpson, "Unique_Species": richness})
-        div_result = pd.DataFrame(div_rows)
-
-        fig_h = px.line(
-            div_result, x="Period", y="Shannon_H",
-            title="Shannon Diversity (H')",
-            labels={"Period": div_res, "Shannon_H": "H'"},
-            markers=True,
-        )
-        fig_h.update_traces(line=dict(color=PRIMARY, width=2), marker=dict(size=5, color=PRIMARY))
-        st.plotly_chart(style_fig(fig_h), width="stretch")
-
-        fig_s = px.line(
-            div_result, x="Period", y="Simpson_1D",
-            title="Simpson's Diversity (1-D)",
-            labels={"Period": div_res, "Simpson_1D": "1-D"},
-            markers=True,
-        )
-        fig_s.update_traces(line=dict(color=SECONDARY, width=2), marker=dict(size=5, color=SECONDARY))
-        st.plotly_chart(style_fig(fig_s), width="stretch")
-
-        fig_r = px.line(
-            div_result, x="Period", y="Unique_Species",
-            title="Unique Species per Month",
-            labels={"Period": div_res, "Unique_Species": "Unique species"},
-            markers=True,
-        )
-        fig_r.update_traces(line=dict(color=TERTIARY, width=2), marker=dict(size=5, color=TERTIARY))
-        st.plotly_chart(style_fig(fig_r), width="stretch")
 
 # ── NMDS ──────────────────────────────────────────────────────────────────
 elif page == "NMDS":
