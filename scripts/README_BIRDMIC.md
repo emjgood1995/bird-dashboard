@@ -94,6 +94,10 @@ bucket = "bird-dashboard"
     confident clips of every species ever and every clip of species with
     fewer than 200 detections.
   - Writes `clips/manifest.json`, which the dashboard reads to offer playback.
+  - Builds a separate random calibration sample in `calib/` (never cleaned up):
+    from yesterday's clips, up to 2 random clips per species per confidence band
+    (0.70-0.75 ... 0.95-1.00) per day, until each band has 25. Used to measure how
+    often each species' detections are right (Singer et al. 2024 method).
   - `--dry-run` shows what it would do. Settings can be changed with env vars
     (`CLIPS_PER_DAY`, `CLIPS_LOW_PER_DAY`, `CLIPS_LOW_DAYS`, `CLIPS_KEEP_DAYS`, `CLIPS_BEST_PER_SPECIES`, `CLIPS_RARE_DETECTIONS`).
 

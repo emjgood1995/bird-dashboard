@@ -21,6 +21,13 @@ Each run it:
      more confident clip of the same species on the same day).
   3. Uploads clips/manifest.json listing every clip in R2, which the dashboard
      reads to know which detections can be played.
+  4. Adds to a random calibration sample (calib/), kept separately and never
+     cleaned up: from yesterday's clips (which the Pi still holds in full at
+     this time of night, so every detection has the same chance), up to
+     CALIB_PER_DAY random clips per species per confidence band, until each
+     band has CALIB_PER_BAND. These are for working out how often each
+     species' detections are right (after Singer et al. 2024), so they must
+     be a random sample, not the best or worst clips.
 
 It remembers what it has uploaded in ~/.config/birdmic/clips_manifest.json, so
 each night it only sends new clips. Credentials come from the same r2.env file
@@ -38,6 +45,7 @@ import fcntl
 import json
 import os
 import pathlib
+import random
 import re
 import sqlite3
 import subprocess
@@ -59,6 +67,22 @@ LOW_PER_DAY = int(os.environ.get("CLIPS_LOW_PER_DAY", 2))
 LOW_DAYS = int(os.environ.get("CLIPS_LOW_DAYS", 30))
 RARE_DETECTIONS = int(os.environ.get("CLIPS_RARE_DETECTIONS", 200))
 WORKERS = int(os.environ.get("CLIPS_WORKERS", 6))
+
+# Random calibration sample (step 4)
+CALIB_PREFIX = os.environ.get("CALIB_PREFIX", "calib").strip("/")
+CALIB_STATE_FILE = pathlib.Path(os.environ.get("CALIB_STATE_FILE", HOME / ".config/birdmic/calib_manifest.json"))
+CALIB_PER_BAND = int(os.environ.get("CALIB_PER_BAND", 25))
+CALIB_PER_DAY = int(os.environ.get("CALIB_PER_DAY", 2))
+# Confidence bands, in BirdNET percent; BirdNET-Pi only saves detections >= 70.
+CALIB_BANDS = [(70, 75), (75, 80), (80, 85), (85, 90), (90, 95), (95, 101)]
+CALIB_BAND_LABELS = ["0.70-0.75", "0.75-0.80", "0.80-0.85", "0.85-0.90", "0.90-0.95", "0.95-1.00"]
+
+
+def calib_band(conf):
+    for i, (low, high) in enumerate(CALIB_BANDS):
+        if low <= conf < high:
+            return i
+    return None
 
 # "European_Robin-90-2026-11-30-birdnet-15:56:28.mp3"
 CLIP_RE = re.compile(r"^(?P<species>.+)-(?P<conf>\d+)-(?P<date>\d{4}-\d{2}-\d{2})-birdnet-.+\.mp3$")
@@ -237,8 +261,87 @@ def main():
 
     log(f"{'[dry run] ' if args.dry_run else ''}Uploaded {uploaded}, failed {failed}, removed {removed}. "
         f"R2 now holds {len(state)} clips, {total_mb:,.0f} MB.")
-    if failed:
+
+    # ── 4. Random calibration sample ──
+    calib_failed = sample_for_calibration(today, args.dry_run)
+    if failed or calib_failed:
         sys.exit(1)
+
+
+def sample_for_calibration(today, dry_run):
+    """Add yesterday's random picks to the calibration sample. Returns the number of failed uploads."""
+    calib = json.loads(CALIB_STATE_FILE.read_text()) if CALIB_STATE_FILE.exists() else {}
+    sample_day = (today - dt.timedelta(days=1)).isoformat()
+    day_dir = CLIPS_DIR / sample_day
+    pool = {}
+    if day_dir.exists():
+        for mp3 in day_dir.rglob("*.mp3"):
+            m = CLIP_RE.match(mp3.name)
+            if not m or m["date"] != sample_day:
+                continue
+            band = calib_band(int(m["conf"]))
+            if band is None:
+                continue
+            key = f"{CALIB_PREFIX}/{m['date']}/{safe_name(mp3.name)}"
+            if key not in calib:
+                pool.setdefault((m["species"], band), []).append((key, mp3, int(m["conf"])))
+    else:
+        log(f"Calibration: no clips folder for {sample_day} (was last night's run missed?)")
+
+    totals, taken_that_day = {}, {}
+    for date, species, conf, band, size in calib.values():
+        totals[(species, band)] = totals.get((species, band), 0) + 1
+        if date == sample_day:
+            taken_that_day[(species, band)] = taken_that_day.get((species, band), 0) + 1
+
+    rng = random.SystemRandom()
+    picks = []
+    for (species, band), clips in pool.items():
+        room = min(CALIB_PER_DAY - taken_that_day.get((species, band), 0),
+                   CALIB_PER_BAND - totals.get((species, band), 0))
+        if room > 0:
+            picks += [(species, band, c) for c in rng.sample(clips, min(room, len(clips)))]
+
+    uploaded = failed = 0
+    if picks and not dry_run:
+        def upload(pick):
+            species, band, (key, path, conf) = pick
+            return pick, r2_request("PUT", key, upload_file=path, content_type="audio/mpeg")[0]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool_ex:
+            for (species, band, (key, path, conf)), status in pool_ex.map(upload, picks):
+                if status == 200:
+                    calib[key] = [sample_day, species, conf, band, path.stat().st_size]
+                    uploaded += 1
+                else:
+                    failed += 1
+        tmp = CALIB_STATE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(calib))
+        tmp.replace(CALIB_STATE_FILE)
+        manifest = {
+            "updated": dt.datetime.now().isoformat(timespec="seconds"),
+            "bands": CALIB_BAND_LABELS,
+            "target_per_band": CALIB_PER_BAND,
+            "clips": {k: v[:4] for k, v in sorted(calib.items())},  # key -> [date, species, conf, band]
+        }
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(manifest, f)
+        status, body = r2_request("PUT", f"{CALIB_PREFIX}/manifest.json", upload_file=f.name,
+                                  content_type="application/json")
+        os.unlink(f.name)
+        if status != 200:
+            log(f"ERROR: calibration manifest upload failed ({status}): {body[:300]}")
+            failed += 1
+
+    after = {}
+    for date, species, conf, band, size in calib.values():
+        after[(species, band)] = after.get((species, band), 0) + 1
+    full = sum(1 for n in after.values() if n >= CALIB_PER_BAND)
+    mb = sum(v[4] for v in calib.values()) / 1e6
+    log(f"{'[dry run] ' if dry_run else ''}Calibration sample from {sample_day}: "
+        f"{len(picks) if dry_run else uploaded} new random clips"
+        f"{f', {failed} failed' if failed else ''}. Sample now {len(calib)} clips ({mb:,.0f} MB) "
+        f"across {len({s for s, _ in after})} species; {full} species-bands complete.")
+    return failed
 
 
 if __name__ == "__main__":
