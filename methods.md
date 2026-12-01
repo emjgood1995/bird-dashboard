@@ -8,6 +8,8 @@ A Raspberry Pi running **BirdNET-Pi** records the garden continuously and passes
 
 **How the data reach the dashboard.** Each night the Pi uploads a compressed copy of the database at 03:30, and a selection of clips at 03:45, to cloud storage (Cloudflare R2). The dashboard reads from there. Clips are thinned to stay within the free storage allowance: up to 5 per species per day are kept for 6 months, plus the 2 least confident per species per day for 30 days, the 3 best ever per species, and every clip of species with fewer than 200 detections. A separate random sample is kept indefinitely for calibration (section 3).
 
+**Recorder uptime.** BirdNET-Pi logs detections, not when it was running, so outages are inferred. A day with no detections, or with under 20% of the median of the 15 days around it (ignoring silent days), is flagged on Data Quality → 🔍 Checks. Analyses that compare days ("Unusual this week") use only days the recorder was running normally.
+
 ### 2. Which detections are shown
 
 The sidebar's **Detections to show** setting has three options:
@@ -57,6 +59,13 @@ This follows the approach of Singer et al. (2024), who showed that species-speci
 - A *new arrival* was heard in the latest 14 days but not in the 30 days before. It is labelled *Returning* if it was ever recorded earlier, otherwise *First ever*.
 - A species has *gone quiet* if it was heard on 5 or more days in those 30 days but not at all in the latest 14.
 
+**Unusual this week.** Each species' daily detections over the latest 7 days are compared with the 28 days before, using only days the recorder was running normally. The method is the same as the weather comparison (section 7), but without the month adjustment:
+- **Effect:** the ratio of average daily activity in the two periods, divided by the same ratio for all birds together. Activity often rises or falls across the board, for example as autumn turns to winter, so this flags only species that broke from the general pattern. The same resampled days are used for each species and for the total, so the two ratios are directly comparable.
+- **Uncertainty:** a bootstrap 95% range.
+- **Clear differences:** must also pass a 10% false discovery rate.
+- **Who's included:** a species must be heard on at least 5 of the 35 days, and be present in the earlier four weeks (brand-new arrivals appear under Comings and goings instead).
+- **Why not compare with this time last year?** That needs at least a year of data. Until then, comparing with the previous four weeks is the fairest baseline available.
+
 ### 5. Trends
 
 **Diversity** is calculated from each species' share of the detections, p:
@@ -66,6 +75,14 @@ This follows the approach of Singer et al. (2024), who showed that species-speci
 Higher values mean detections are spread more evenly across more species.
 
 **Caveat.** Detections count calls and songs, not individual birds, and loud or vocal species are over-represented. Read these indices as a measure of *what was heard*, not of the birds present.
+
+**Year list and species still to find.** Alongside the running total, the number of species detectable at this site is estimated with the bias-corrected **Chao2** estimator (Chao 1987). Each day of recording counts as one sample. The estimator uses how many species were heard on only one day (Q1) and on exactly two days (Q2): the extra species expected are ((m − 1) / m) × Q1(Q1 − 1) / (2(Q2 + 1)), where m is the number of days. Many species heard only once or twice means more are probably still undetected (Colwell & Coddington 1994).
+
+The 95% range uses Chao's variance formula with a log-normal interval, so it can never fall below the number already recorded. Because the estimate leans on rarely heard species, misidentifications inflate it. It is calculated on whatever the **Detections to show** setting allows, and *Verified* gives the fairest figure.
+
+**Migration timeline.** For summer visitors, winter visitors and passage migrants (by UK status), each species' first and last day heard is shown, with a tick for every day in between on which it was recorded:
+- Winter visitors' seasons run July to June, so a winter isn't split at New Year.
+- A species heard within two days of the start or end of the period shown is marked as already present (◀) or still present (▶), because its true arrival or departure lies outside the record.
 
 ### 6. Daily rhythms
 
@@ -138,7 +155,9 @@ Garden and reference spectrograms always share the same time and frequency scale
 
 - Benjamini, Y. & Hochberg, Y. (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society: Series B* 57(1), 289–300. [doi:10.1111/j.2517-6161.1995.tb02031.x](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x)
 - Bray, J. R. & Curtis, J. T. (1957). An ordination of the upland forest communities of southern Wisconsin. *Ecological Monographs* 27(4), 325–349. [doi:10.2307/1942268](https://doi.org/10.2307/1942268)
+- Chao, A. (1987). Estimating the population size for capture-recapture data with unequal catchability. *Biometrics* 43(4), 783–791. [doi:10.2307/2531532](https://doi.org/10.2307/2531532)
 - Clarke, K. R. (1993). Non-parametric multivariate analyses of changes in community structure. *Australian Journal of Ecology* 18(1), 117–143. [doi:10.1111/j.1442-9993.1993.tb00438.x](https://doi.org/10.1111/j.1442-9993.1993.tb00438.x)
+- Colwell, R. K. & Coddington, J. A. (1994). Estimating terrestrial biodiversity through extrapolation. *Philosophical Transactions of the Royal Society of London B* 345(1311), 101–118. [doi:10.1098/rstb.1994.0091](https://doi.org/10.1098/rstb.1994.0091)
 - Efron, B. & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. New York: Chapman & Hall.
 - Hersbach, H. et al. (2020). The ERA5 global reanalysis. *Quarterly Journal of the Royal Meteorological Society* 146(730), 1999–2049. [doi:10.1002/qj.3803](https://doi.org/10.1002/qj.3803)
 - Kahl, S., Wood, C. M., Eibl, M. & Klinck, H. (2021). BirdNET: a deep learning solution for avian diversity monitoring. *Ecological Informatics* 61, 101236. [doi:10.1016/j.ecoinf.2021.101236](https://doi.org/10.1016/j.ecoinf.2021.101236)

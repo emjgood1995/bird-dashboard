@@ -1489,6 +1489,26 @@ def one_off_species_days(db_path, db_mtime_ns, db_size):
     return frozenset(f"{com}|{date}" for com, date in rows)
 
 
+@st.cache_data(max_entries=2, show_spinner=False)
+def recorder_days(db_path, db_mtime_ns, db_size):
+    """Every day from the first to the last recording, with its total detections and a status.
+
+    BirdNET-Pi only logs detections, not when it was running, so outages are inferred:
+    a day with no detections at all, or with under 20% of the median of the 15 days
+    around it (ignoring silent days), is flagged.
+    """
+    with sqlite_connection(db_path) as conn:
+        df = pd.read_sql_query("SELECT Date, COUNT(*) AS n FROM detections GROUP BY Date", conn)
+    if df.empty:
+        return pd.DataFrame(columns=["date", "n", "status"])
+    df["Date"] = pd.to_datetime(df["Date"])
+    n = df.set_index("Date")["n"].reindex(pd.date_range(df["Date"].min(), df["Date"].max()), fill_value=0)
+    typical = n.where(n > 0).rolling(15, center=True, min_periods=5).median()
+    status = np.where(n == 0, "No detections",
+                      np.where(n < 0.2 * typical, "Unusually low", "Recording"))
+    return pd.DataFrame({"date": n.index, "n": n.to_numpy(), "status": status})
+
+
 @st.cache_data(max_entries=8, show_spinner=False)
 def one_off_detections(db_path, db_mtime_ns, db_size, start_date, end_date):
     """The lone detections themselves (species heard just once that day) in a date range."""
@@ -3604,7 +3624,6 @@ def species_weather_effects(day_counts, weather, variable, rain_thresh, n_boot=1
     counts = counts.reindex(days, fill_value=0)
     x = wx.reindex(days).to_numpy(dtype=float)
     mcode, _ = pd.factorize(pd.Index([pd.Timestamp(d).to_period("M") for d in days]))
-    n_months = mcode.max() + 1
     if variable == "precip_sum":
         high, low = x >= rain_thresh, x < rain_thresh
     else:
@@ -3612,27 +3631,62 @@ def species_weather_effects(day_counts, weather, variable, rain_thresh, n_boot=1
         q2 = pd.Series(x).groupby(mcode).transform(lambda v: v.quantile(2 / 3)).to_numpy()
         high, low = x >= q2, x <= q1
 
+    return compare_day_groups(counts, high, low, month_codes=mcode, n_boot=n_boot)
+
+
+def compare_day_groups(counts, high, low, month_codes=None, min_heard_days=20, min_group=8, n_boot=1000,
+                       relative_to_all=False):
+    """Each species' mean daily activity on `high` days divided by `low` days, with uncertainty.
+
+    `counts` is a days × species table. With `month_codes`, each day is first divided by
+    the species' average for its month (months heard on 3+ days), so only like-for-like
+    days are compared. With `relative_to_all`, each species' ratio is divided by the
+    ratio for all birds together, so a species that merely follows a general rise or
+    fall isn't flagged. 95% ranges come from resampling days (bootstrap); the "clear"
+    label also needs a 10% false discovery rate across species (Benjamini & Hochberg 1995).
+    """
     rng = np.random.default_rng(0)
     rows = []
-    series = {"All birds": counts.sum(axis=1).to_numpy(dtype=float)}
+    total = counts.sum(axis=1).to_numpy(dtype=float)
+    if relative_to_all:
+        # Same resampled days for every species and for the total, so the ratios pair up.
+        hi_days, lo_days = np.flatnonzero(high), np.flatnonzero(low)
+        draw_h = hi_days[rng.integers(0, len(hi_days), (n_boot, len(hi_days)))] if len(hi_days) else None
+        draw_l = lo_days[rng.integers(0, len(lo_days), (n_boot, len(lo_days)))] if len(lo_days) else None
+        t_ratio = total[high].mean() / max(total[low].mean(), 1e-9)
+        t_log = (np.log(np.maximum(total[draw_h].mean(axis=1), 1e-9))
+                 - np.log(np.maximum(total[draw_l].mean(axis=1), 1e-9))) if draw_h is not None else 0
+    series = {"All birds": total}
     series.update({sp: counts[sp].to_numpy(dtype=float) for sp in counts.columns})
     for sp, y in series.items():
-        heard_days = np.bincount(mcode, weights=(y > 0).astype(float), minlength=n_months)
-        active = heard_days[mcode] >= 3
-        if (y[active] > 0).sum() < 20:
+        if month_codes is not None:
+            mcode = month_codes
+            n_months = mcode.max() + 1
+            heard_days = np.bincount(mcode, weights=(y > 0).astype(float), minlength=n_months)
+            active = heard_days[mcode] >= 3
+            month_mean = (np.bincount(mcode[active], weights=y[active], minlength=n_months)
+                          / np.maximum(np.bincount(mcode[active], minlength=n_months), 1))
+            rel = np.where(active, y / np.where(month_mean[mcode] > 0, month_mean[mcode], 1), np.nan)
+        else:
+            active = np.ones(len(y), dtype=bool)
+            rel = y
+        if (y[active] > 0).sum() < min_heard_days:
             continue
-        month_mean = (np.bincount(mcode[active], weights=y[active], minlength=n_months)
-                      / np.maximum(np.bincount(mcode[active], minlength=n_months), 1))
-        rel = np.where(active, y / np.where(month_mean[mcode] > 0, month_mean[mcode], 1), np.nan)
         h, l = rel[active & high], rel[active & low]
-        if len(h) < 8 or len(l) < 8 or h.mean() == 0 or l.mean() == 0:
+        if len(h) < min_group or len(l) < min_group or h.mean() == 0 or l.mean() == 0:
             continue
-        bh = rng.choice(h, (n_boot, len(h))).mean(axis=1)
-        bl = rng.choice(l, (n_boot, len(l))).mean(axis=1)
-        log_ratio = np.log(np.maximum(bh, 1e-9)) - np.log(np.maximum(bl, 1e-9))
+        ratio = h.mean() / l.mean()
+        if relative_to_all and sp != "All birds":
+            log_ratio = (np.log(np.maximum(y[draw_h].mean(axis=1), 1e-9))
+                         - np.log(np.maximum(y[draw_l].mean(axis=1), 1e-9))) - t_log
+            ratio = ratio / t_ratio
+        else:
+            bh = rng.choice(h, (n_boot, len(h))).mean(axis=1)
+            bl = rng.choice(l, (n_boot, len(l))).mean(axis=1)
+            log_ratio = np.log(np.maximum(bh, 1e-9)) - np.log(np.maximum(bl, 1e-9))
         lo, hi = np.exp(np.percentile(log_ratio, [2.5, 97.5]))
         p = min(1.0, 2 * min((log_ratio <= 0).mean(), (log_ratio >= 0).mean()) + 1 / n_boot)
-        rows.append({"Species": sp, "ratio": h.mean() / l.mean(), "lo": lo, "hi": hi, "p": p,
+        rows.append({"Species": sp, "ratio": ratio, "lo": lo, "hi": hi, "p": p,
                      "n_high": len(h), "n_low": len(l)})
     res = pd.DataFrame(rows)
     if res.empty:
@@ -3649,6 +3703,104 @@ def species_weather_effects(day_counts, weather, variable, rain_thresh, n_boot=1
     res["evidence"] = np.where(excludes_zero & (res["q"] <= 0.10), "Clear",
                                np.where(excludes_zero, "Possible", "No clear difference"))
     return res.sort_values("ratio").reset_index(drop=True)
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def unusual_this_week(day_counts, running_days, end_date, n_boot=1000):
+    """Species much busier or quieter in the 7 days to end_date than in the 28 days before.
+
+    Only days the recorder was running count. Needs a species to be heard on 5+ of the
+    35 days, with 5+ running days in the week and 14+ in the four weeks before.
+    """
+    end = pd.Timestamp(end_date)
+    window = pd.date_range(end - pd.Timedelta(days=34), end)
+    days = [d for d in window if d.date() in running_days]
+    if len(days) < 19:
+        return pd.DataFrame()
+    counts = day_counts.assign(date=pd.to_datetime(day_counts["date"])).pivot_table(
+        index="date", columns="Com_Name", values="n", aggfunc="sum", fill_value=0).reindex(days, fill_value=0)
+    idx = pd.DatetimeIndex(days)
+    week = np.asarray(idx > end - pd.Timedelta(days=7))
+    return compare_day_groups(counts, week, ~week, min_heard_days=5, min_group=5, n_boot=n_boot,
+                              relative_to_all=True)
+
+
+def effect_dot_plot(shown, all_birds, axis_title, key, more="More active", less="Less active"):
+    """Dot-and-range chart of activity ratios: blue = more, orange = less; filled = clear."""
+    fig = go.Figure()
+    for (direction, colour), part in shown.groupby(
+            [np.where(shown["ratio"] > 1, more, less),
+             np.where(shown["ratio"] > 1, WEATHER_MORE, WEATHER_LESS)]):
+        for evidence, sub in part.groupby("evidence"):
+            clear = evidence == "Clear"
+            fig.add_trace(go.Scatter(
+                x=sub["ratio"], y=sub["Species"], mode="markers",
+                name=f"{direction} · {evidence.lower()}",
+                marker=dict(size=10, color=colour if clear else "#ffffff", line=dict(width=2, color=colour)),
+                error_x=dict(type="data", symmetric=False, array=sub["hi"] - sub["ratio"],
+                             arrayminus=sub["ratio"] - sub["lo"], color=colour, thickness=2, width=0),
+                customdata=np.stack([
+                    sub["ratio"].map(ratio_label), sub["lo"].map(ratio_label),
+                    sub["hi"].map(ratio_label), sub["n_high"], sub["n_low"]], axis=-1),
+                hovertemplate=("<b>%{y}</b><br>%{customdata[0]} activity "
+                               "(95% range %{customdata[1]} to %{customdata[2]})<br>"
+                               "%{customdata[3]} vs %{customdata[4]} days<extra></extra>"),
+            ))
+    fig.add_vline(x=1, line=dict(color="#6b6a63", width=1))
+    if len(all_birds):
+        ab = float(all_birds["ratio"].iloc[0])
+        fig.add_trace(go.Scatter(
+            x=[ab, ab], y=[shown["Species"].iloc[0], shown["Species"].iloc[-1]], mode="lines",
+            line=dict(color="#6b6a63", width=1.5, dash="dash"),
+            name=f"All birds ({ratio_label(ab)})", hoverinfo="skip"))
+    # Axis from −80% to +400%, widened only as far as needed to show every dot;
+    # long ranges run off the edge (hover shows them in full).
+    ticks = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10]
+    x_lo = min(0.2, shown["ratio"].min() / 1.3)
+    x_hi = max(5, shown["ratio"].max() * 1.3)
+    fig.update_layout(
+        height=max(260, 34 * len(shown) + 110),
+        xaxis=dict(type="log", title=axis_title,
+                   tickvals=ticks, ticktext=["−90%", "−75%", "−50%", "−25%", "no change",
+                                             "+50%", "+100%", "+200%", "+400%", "+900%"],
+                   range=[np.log10(x_lo), np.log10(x_hi)]),
+        yaxis=dict(title="", categoryorder="array", categoryarray=list(shown["Species"])),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None),
+        margin=dict(t=70),
+    )
+    st.plotly_chart(style_fig(fig), width="stretch", key=key)
+
+
+def effect_table(spp):
+    table = spp.sort_values("ratio", ascending=False).assign(
+        Change=lambda t: t["ratio"].map(ratio_label),
+        Range=lambda t: t["lo"].map(ratio_label) + " to " + t["hi"].map(ratio_label),
+        Days=lambda t: t["n_high"].astype(str) + " vs " + t["n_low"].astype(str),
+    )[["Species", "Change", "Range", "evidence", "Days"]].rename(
+        columns={"Range": "95% range", "evidence": "Evidence"})
+    st.dataframe(table, hide_index=True, width="stretch")
+
+
+def chao2_estimate(days_per_species, n_days):
+    """Bias-corrected Chao2 estimate of how many species are detectable, with a 95% range.
+
+    Uses how many species were heard on exactly one day (Q1) and exactly two days (Q2)
+    out of n_days of recording (Chao 1987; variance and log-normal interval as in
+    Colwell's EstimateS). Returns (observed, estimate, low, high).
+    """
+    inc = np.asarray(days_per_species)
+    observed = int(len(inc))
+    if n_days < 2 or observed == 0:
+        return observed, float(observed), float(observed), float(observed)
+    q1, q2 = int((inc == 1).sum()), int((inc == 2).sum())
+    a = (n_days - 1) / n_days
+    extra = a * q1 * (q1 - 1) / (2 * (q2 + 1))
+    var = (extra + a ** 2 * q1 * (2 * q1 - 1) ** 2 / (4 * (q2 + 1) ** 2)
+           + a ** 2 * q1 ** 2 * q2 * (q1 - 1) ** 2 / (4 * (q2 + 1) ** 4))
+    if extra <= 0:
+        return observed, float(observed), float(observed), float(observed)
+    k = np.exp(1.96 * np.sqrt(np.log(1 + var / extra ** 2)))
+    return observed, observed + extra, observed + extra / k, observed + extra * k
 
 
 def ratio_label(ratio):
@@ -4016,6 +4168,39 @@ if page == "Garden News":
                     )
 
             st.divider()
+            # ── Unusual this week ──
+            st.markdown("**📈 Unusual this week**")
+            uw_intro = (f"Species much busier or quieter in the 7 days to {daily_window_end:%a %d %b} than in the "
+                        "4 weeks before, counting only days the recorder was running.")
+            up_days = recorder_days(*db_signature)
+            running = set(up_days.loc[up_days["status"] == "Recording", "date"].dt.date)
+            uw = unusual_this_week(
+                daily_base.dropna(subset=["timestamp"]).assign(date=lambda d: d["timestamp"].dt.date)
+                .groupby(["date", "Com_Name"]).size().reset_index(name="n"),
+                running, daily_window_end)
+            uw_all = uw[uw["Species"] == "All birds"] if len(uw) else uw
+            if len(uw_all):
+                _r = float(uw_all["ratio"].iloc[0])
+                uw_intro += (f" Birds overall were {abs(_r - 1):.0%} {'busier' if _r >= 1 else 'quieter'} this week, so each "
+                             "species is compared after allowing for that: only those that broke from the general "
+                             "pattern show up.")
+            st.caption(uw_intro + " Filled dots are clear differences; hollow dots may be chance.")
+            uw_spp = uw[uw["Species"] != "All birds"] if len(uw) else uw
+            uw_shown = uw_spp[uw_spp["evidence"] != "No clear difference"] if len(uw_spp) else uw_spp
+            if uw.empty:
+                st.info("Not enough recording days in the last five weeks to compare.")
+            elif uw_shown.empty:
+                st.info("No species is clearly busier or quieter than in the previous four weeks.")
+            else:
+                effect_dot_plot(uw_shown, uw.iloc[0:0],
+                                "Activity this week vs the 4 weeks before, compared with birds overall",
+                                key="unusual_week_chart", more="Busier", less="Quieter")
+            if len(uw_spp):
+                with st.expander(f"All {len(uw_spp)} species compared"):
+                    effect_table(uw_spp)
+                    st.caption("Method: Data Quality → 📖 Methods, section 4.")
+
+            st.divider()
             # ── News feed ──
             st.markdown('<div class="news-feed-title">Headlines</div>', unsafe_allow_html=True)
             garden_events = load_garden_events()
@@ -4153,7 +4338,9 @@ elif page == "Trends":
 
         # ── Year list ──
         st.subheader("Year list")
-        st.caption("How many different species have been recorded so far each year.")
+        st.caption("How many different species have been recorded so far each year. The shaded band is an "
+                   "estimate of how many species are detectable here in total, so the gap shows how many "
+                   "are probably still to find.")
         tr_df["doy"] = tr_df["timestamp"].dt.dayofyear
         first_seen = (
             tr_df.groupby(["year", "Com_Name"])["timestamp"].min().reset_index(name="First seen")
@@ -4164,11 +4351,27 @@ elif page == "Trends":
 
         latest_year = tr_years[-1]
         latest = first_seen[first_seen["year"] == latest_year]
-        m1, m2 = st.columns(2)
+        yr_rows = tr_df[tr_df["year"] == latest_year]
+        _, chao_est, chao_lo, chao_hi = chao2_estimate(
+            yr_rows.groupby("Com_Name")["timestamp"].apply(lambda t: t.dt.date.nunique()).to_numpy(),
+            yr_rows["timestamp"].dt.date.nunique())
+        to_find = max(0, round(chao_est) - len(latest))
+        m1, m2, m3 = st.columns(3)
         m1.metric(f"Species in {latest_year}", f"{len(latest):,}")
+        m2.metric("Estimated detectable here", f"{chao_est:,.0f}",
+                  help=f"95% range {chao_lo:,.0f}–{chao_hi:,.0f}. Estimated from how many species were heard "
+                       "on only one or two days (Chao2; see Data Quality → 📖 Methods). Many species heard "
+                       "only once or twice suggests more are still to be found.")
+        m3.metric("Probably still to find", f"{to_find:,}",
+                  help=f"Estimated detectable minus recorded so far (95% range "
+                       f"{max(0, round(chao_lo) - len(latest)):,}–{max(0, round(chao_hi) - len(latest)):,}).")
         if multi_year:
-            m2.metric(f"New to the garden in {latest_year}", f"{int(latest['New to the garden'].sum()):,}",
-                      help="Species never recorded in any earlier year.")
+            st.caption(f"{int(latest['New to the garden'].sum()):,} of {latest_year}'s species are new to the "
+                       "garden (never recorded in an earlier year).")
+        if detection_filter == "all":
+            st.warning("The estimate counts species heard on just one or two days, so misidentifications inflate "
+                       "it. With 'Everything BirdNET recorded' selected under 🐦 Filter birds it will be too "
+                       "high; 'Verified' gives a fairer figure.")
 
         curve_rows = []
         for yr in tr_years:
@@ -4184,6 +4387,13 @@ elif page == "Trends":
         fig = px.line(curve, x="Day of year", y="Species", color="Year",
                       color_discrete_sequence=NATURE_PALETTE)
         fig.update_traces(line=dict(width=2.5))
+        if chao_est > len(latest):
+            # Where the list is heading: the estimated total and its 95% range.
+            fig.add_hrect(y0=chao_lo, y1=chao_hi, fillcolor=NEWS_BAND, line_width=0, layer="below")
+            fig.add_hline(y=chao_est, line=dict(color=NEWS_TYPICAL, width=1.5, dash="dash"),
+                          annotation_text=f"estimated detectable: {chao_est:,.0f} ({chao_lo:,.0f}–{chao_hi:,.0f})",
+                          annotation_position="top left", annotation_font_size=11)
+            fig.update_yaxes(range=[0, chao_hi * 1.08])  # shapes don't widen the axis by themselves
         fig.update_layout(
             height=320, showlegend=multi_year,
             xaxis=dict(tickmode="array",
@@ -4199,6 +4409,74 @@ elif page == "Trends":
             if not multi_year:
                 table = table.drop(columns="New to the garden")
             st.dataframe(table, hide_index=True, width="stretch")
+
+        st.divider()
+
+        # ── Migration timeline ──
+        st.subheader("Migration timeline")
+        st.caption(
+            "When each migrant was heard: a tick for every day it was recorded, on a line from first to last. "
+            "Sorted by arrival. ◀ means it was already here at the start of the period shown, and ▶ that it was still being heard at the end, "
+            "so the true arrival or departure is outside the record. Uses the 🐦 Filter birds settings, so stray "
+            "misidentifications don't stretch the dates."
+        )
+        mig_groups = {"Summer visitor": "Summer visitors", "Winter visitor": "Winter visitors",
+                      "Passage migrant": "Passage migrants"}
+        mig_status = st.radio("Show", list(mig_groups), format_func=mig_groups.get, horizontal=True,
+                              key="mig_status", label_visibility="collapsed")
+        mig = tr_df[tr_df["UK_Status"] == mig_status].assign(date=lambda d: d["timestamp"].dt.normalize())
+        if mig.empty:
+            st.info(f"No {mig_groups[mig_status].lower()} recorded for the current filters.")
+        else:
+            # Winter visitors straddle the new year, so their seasons run July to June.
+            if mig_status == "Winter visitor":
+                mig["season"] = np.where(mig["date"].dt.month >= 7, mig["date"].dt.year, mig["date"].dt.year - 1)
+                season_name = lambda y: f"winter {y}/{(y + 1) % 100:02d}"
+            else:
+                mig["season"] = mig["date"].dt.year
+                season_name = lambda y: str(y)
+            seasons = sorted(mig["season"].unique())
+            season = seasons[-1]
+            if len(seasons) > 1:
+                season = st.selectbox("Season", seasons, index=len(seasons) - 1, format_func=season_name,
+                                      key=f"mig_season_{mig_status}")
+            sea = mig[mig["season"] == season]
+            rec_start = tr_df["timestamp"].min().normalize()
+            rec_end = tr_df["timestamp"].max().normalize()
+            per_sp = (sea.groupby("Com_Name")["date"].agg(first="min", last="max", days="nunique")
+                      .sort_values("first", ascending=False))
+            per_sp["before"] = per_sp["first"] <= rec_start + pd.Timedelta(days=2)
+            per_sp["after"] = per_sp["last"] >= rec_end - pd.Timedelta(days=2)
+            fig = go.Figure()
+            for sp, r in per_sp.iterrows():
+                fig.add_trace(go.Scatter(x=[r["first"], r["last"]], y=[sp, sp], mode="lines",
+                                         line=dict(color="#d9d8d0", width=6), hoverinfo="skip", showlegend=False))
+            ticks = sea.drop_duplicates(["Com_Name", "date"])
+            fig.add_trace(go.Scatter(
+                x=ticks["date"], y=ticks["Com_Name"], mode="markers", showlegend=False,
+                marker=dict(symbol="line-ns-open", size=11, color=PRIMARY, line=dict(width=2, color=PRIMARY)),
+                hovertemplate="%{y}<br>heard %{x|%a %d %b %Y}<extra></extra>",
+            ))
+            for flag, col, sym, text in (("before", "first", "◀", "already here at the start of the period shown"),
+                                         ("after", "last", "▶", "still being heard")):
+                f = per_sp[per_sp[flag]]
+                if len(f):
+                    fig.add_trace(go.Scatter(
+                        x=f[col], y=f.index, mode="text", text=[sym] * len(f), showlegend=False,
+                        textposition="middle left" if flag == "before" else "middle right",
+                        textfont=dict(color="#6b6a63", size=12),
+                        hovertemplate="%{y}: " + text + "<extra></extra>",
+                    ))
+            fig.update_layout(height=max(220, 26 * len(per_sp) + 80),
+                              yaxis=dict(title="", categoryorder="array", categoryarray=list(per_sp.index)),
+                              xaxis=dict(title="", tickformat="%b", dtick="M1"))
+            st.plotly_chart(style_fig(fig), width="stretch", key="migration_timeline")
+            with st.expander(f"Dates for {len(per_sp)} {mig_groups[mig_status].lower()}"):
+                tbl = per_sp.iloc[::-1].reset_index().rename(columns={"Com_Name": "Species"})
+                tbl["First heard"] = tbl["first"].dt.strftime("%d %b %Y") + np.where(tbl["before"], " (or earlier)", "")
+                tbl["Last heard"] = tbl["last"].dt.strftime("%d %b %Y") + np.where(tbl["after"], " (still here)", "")
+                st.dataframe(tbl[["Species", "First heard", "Last heard", "days"]].rename(
+                    columns={"days": "Days heard"}), hide_index=True, width="stretch")
 
         st.divider()
 
@@ -4800,58 +5078,10 @@ elif page == "Daily Rhythms":
                 if shown.empty:
                     st.info(f"No species is clearly more or less active on {wx_high} in this period.")
                 else:
-                    fig = go.Figure()
-                    for (direction, colour), part in shown.groupby(
-                            [np.where(shown["ratio"] > 1, "More", "Less"),
-                             np.where(shown["ratio"] > 1, WEATHER_MORE, WEATHER_LESS)]):
-                        for evidence, sub in part.groupby("evidence"):
-                            clear = evidence == "Clear"
-                            fig.add_trace(go.Scatter(
-                                x=sub["ratio"], y=sub["Species"], mode="markers",
-                                name=f"{direction} active · {evidence.lower()}",
-                                marker=dict(size=10, color=colour if clear else "#ffffff",
-                                            line=dict(width=2, color=colour)),
-                                error_x=dict(type="data", symmetric=False, array=sub["hi"] - sub["ratio"],
-                                             arrayminus=sub["ratio"] - sub["lo"], color=colour, thickness=2,
-                                             width=0),
-                                customdata=np.stack([
-                                    sub["ratio"].map(ratio_label), sub["lo"].map(ratio_label),
-                                    sub["hi"].map(ratio_label), sub["n_high"], sub["n_low"]], axis=-1),
-                                hovertemplate=("<b>%{y}</b><br>%{customdata[0]} activity "
-                                               "(95% range %{customdata[1]} to %{customdata[2]})<br>"
-                                               "%{customdata[3]} vs %{customdata[4]} days<extra></extra>"),
-                            ))
-                    fig.add_vline(x=1, line=dict(color="#6b6a63", width=1))
-                    if len(all_birds):
-                        ab = float(all_birds["ratio"].iloc[0])
-                        fig.add_trace(go.Scatter(
-                            x=[ab, ab], y=[shown["Species"].iloc[0], shown["Species"].iloc[-1]], mode="lines",
-                            line=dict(color="#6b6a63", width=1.5, dash="dash"),
-                            name=f"All birds ({ratio_label(ab)})", hoverinfo="skip"))
-                    # Axis from −80% to +400%, widened only as far as needed to show every dot;
-                    # long ranges run off the edge (hover shows them in full).
-                    ticks = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10]
-                    x_lo = min(0.2, shown["ratio"].min() / 1.3)
-                    x_hi = max(5, shown["ratio"].max() * 1.3)
-                    fig.update_layout(
-                        height=max(260, 34 * len(shown) + 110),
-                        xaxis=dict(type="log", title=f"Activity on {wx_high} vs {wx_low}",
-                                   tickvals=ticks, ticktext=["−90%", "−75%", "−50%", "−25%", "no change",
-                                                             "+50%", "+100%", "+200%", "+400%", "+900%"],
-                                   range=[np.log10(x_lo), np.log10(x_hi)]),
-                        yaxis=dict(title="", categoryorder="array", categoryarray=list(shown["Species"])),
-                        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None),
-                        margin=dict(t=70),
-                    )
-                    st.plotly_chart(style_fig(fig), width="stretch", key=f"w_sp_chart_{wx_choice}")
+                    effect_dot_plot(shown, all_birds, f"Activity on {wx_high} vs {wx_low}",
+                                    key=f"w_sp_chart_{wx_choice}")
                 with st.expander(f"All {len(spp)} species tested"):
-                    table = spp.sort_values("ratio", ascending=False).assign(
-                        Change=lambda t: t["ratio"].map(ratio_label),
-                        Range=lambda t: t["lo"].map(ratio_label) + " to " + t["hi"].map(ratio_label),
-                        Days=lambda t: t["n_high"].astype(str) + " vs " + t["n_low"].astype(str),
-                    )[["Species", "Change", "Range", "evidence", "Days"]].rename(
-                        columns={"Range": "95% range", "evidence": "Evidence"})
-                    st.dataframe(table, hide_index=True, width="stretch")
+                    effect_table(spp)
                     st.caption("Method: Data Quality → 📖 Methods, section 7.")
 
 # ── Data Quality ─────────────────────────────────────────────────
@@ -5088,6 +5318,58 @@ elif page == "Data Quality":
                     hide_index=True, width="stretch")
 
     elif dq_view == "Checks":
+
+        # ── Recorder uptime ──
+        st.subheader("Recorder uptime")
+        st.caption(
+            "Every day since recording began, shaded by how many detections were saved. Crosses mark days with "
+            "no detections at all, and circles days with under a fifth of the usual for that fortnight: the "
+            "recorder was probably off for some or all of the day. Bear these in mind when a chart dips, "
+            "because a quiet day and a missing day look the same on a trend line."
+        )
+        up = recorder_days(*db_signature)
+        if up.empty:
+            st.info("No detections saved yet.")
+        else:
+            u1, u2, u3 = st.columns(3)
+            u1.metric("Days since recording began", f"{len(up):,}")
+            u2.metric("Days with no detections", f"{int((up['status'] == 'No detections').sum()):,}")
+            u3.metric("Unusually low days", f"{int((up['status'] == 'Unusually low').sum()):,}",
+                      help="Fewer than 20% of the median detections of the 15 days around it.")
+            up = up.assign(week=up["date"] - pd.to_timedelta(up["date"].dt.day_of_week, unit="D"),
+                           weekday=up["date"].dt.day_of_week)
+            day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            grid = up.pivot(index="weekday", columns="week", values="n").reindex(range(7))
+            labels = up.pivot(index="weekday", columns="week", values="date").reindex(range(7))
+            fig = go.Figure(go.Heatmap(
+                x=grid.columns, y=day_names, z=np.log10(grid.where(grid > 0) + 1).to_numpy(),
+                customdata=np.dstack([labels.apply(lambda c: c.dt.strftime("%a %d %b %Y")).to_numpy(),
+                                      grid.fillna(0).astype(int).to_numpy()]),
+                colorscale=[[0, "#e4ece0"], [1, "#2e5435"]], showscale=False, xgap=2, ygap=2,
+                hovertemplate="%{customdata[0]}<br>%{customdata[1]:,} detections<extra></extra>",
+            ))
+            for status, symbol in (("No detections", "x-thin-open"), ("Unusually low", "circle-open")):
+                flagged = up[up["status"] == status]
+                if len(flagged):
+                    fig.add_trace(go.Scatter(
+                        x=flagged["week"], y=[day_names[d] for d in flagged["weekday"]], mode="markers",
+                        name=status, marker=dict(symbol=symbol, size=9, color="#b4552f", line=dict(width=2)),
+                        customdata=np.stack([flagged["date"].dt.strftime("%a %d %b %Y"), flagged["n"]], axis=-1),
+                        hovertemplate="%{customdata[0]}<br>%{customdata[1]} detections · " + status.lower()
+                                      + "<extra></extra>",
+                    ))
+            fig.update_layout(height=250, yaxis=dict(autorange="reversed", title=""),
+                              xaxis=dict(title="", tickformat="%b", dtick="M1"),
+                              legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None),
+                              margin=dict(t=40))
+            st.plotly_chart(style_fig(fig), width="stretch", key="uptime_calendar")
+            gaps = up[up["status"] != "Recording"]
+            if len(gaps):
+                with st.expander(f"Days to check ({len(gaps)})"):
+                    st.dataframe(gaps.assign(Date=gaps["date"].dt.strftime("%a %d %b %Y"))[
+                                     ["Date", "n", "status"]].rename(columns={"n": "Detections", "status": "Status"}),
+                                 hide_index=True, width="stretch")
+        st.divider()
 
         # ── One-off detections ──
         st.subheader("One-off detections")
