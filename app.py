@@ -1122,6 +1122,24 @@ def save_calibration_answer(clip_key, answer):
     _fetch_r2_json.clear()
 
 
+def calibration_waiting():
+    """Unanswered calibration clips: (waiting in total, waiting from the newest night, species in that night)."""
+    cal, _ = calibration_sample()
+    if cal.empty:
+        return 0, 0, 0
+    answers = calibration_answers()
+    waiting = cal[~cal["key"].isin(answers.keys())]
+    newest = waiting[waiting["Date"] == cal["Date"].max()]
+    return len(waiting), len(newest), newest["Com_Name"].nunique()
+
+
+def open_calibration_queue():
+    """Button callback: jump to Data Quality → Calibrate, newest clips first."""
+    st.session_state["page"] = "Data Quality"
+    st.session_state["pagetabs_dataquality"] = "Calibrate"
+    st.session_state["calib_mode"] = "Newest first"
+
+
 def wilson_interval(successes, n, z=1.96):
     """95% Wilson score interval for a proportion (behaves sensibly for small samples)."""
     if n == 0:
@@ -3310,6 +3328,7 @@ if datetime.date.today().month == 2 and datetime.date.today().day == 23:
 page = st.sidebar.radio(
     "View",
     _pages,
+    key="page",
     label_visibility="collapsed",
 )
 st.sidebar.divider()
@@ -3811,6 +3830,23 @@ if page == "Garden News":
                                "The recorder keeps a clip for only some detections.")
                 else:
                     show_clips(listen.sort_values("Confidence", ascending=False).head(3))
+
+            n_waiting, n_newest, n_newest_sp = calibration_waiting()
+            if n_waiting:
+                with st.container(border=True, key="calib_nudge"):
+                    nudge_text, nudge_btn = st.columns([3, 1], vertical_alignment="center")
+                    if n_newest:
+                        msg = (f"🎯 **{n_newest} new calibration clip{'s' if n_newest != 1 else ''}** from last "
+                               f"night's sample, across {n_newest_sp} species")
+                        if n_waiting > n_newest:
+                            msg += f" ({n_waiting - n_newest:,} older still waiting)"
+                    else:
+                        msg = f"🎯 **{n_waiting:,} calibration clip{'s' if n_waiting != 1 else ''}** still waiting"
+                    nudge_text.markdown(msg + ". A few answers a day measure how accurate each species is.")
+                    nudge_btn.button("Answer them", key="calib_nudge_go", width="stretch",
+                                     on_click=open_calibration_queue,
+                                     help="Opens Data Quality → Calibrate. Clips are played blind, without "
+                                          "scores or what else was heard that day, so answers stay unbiased.")
 
             with st.expander(f"Full species list ({len(species_order)})"):
                 fmt = "%H:%M" if single_day else "%d %b %H:%M"
@@ -4693,25 +4729,47 @@ elif page == "Data Quality":
             c2.metric("Answered", f"{int(cal['answer'].notna().sum()):,}")
             c3.metric("Species sampled", f"{len(progress):,}")
 
-            cal_species = st.selectbox(
-                "Species", list(progress.index), key="calib_species",
-                format_func=lambda sp: (f"{sp}: {progress.loc[sp, 'answered']} of "
-                                        f"{progress.loc[sp, 'sampled']} answered"),
-                help="Species with the most clips are listed first. Each can hold up to "
-                     f"{target} clips once the sample is complete.",
+            calib_mode = st.radio(
+                "Work through", ["Newest first", "One species"], key="calib_mode", horizontal=True,
+                help="Newest first: every unanswered clip, last night's sample first, species mixed. "
+                     "One species: work through a single species' clips.",
             )
-            sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
-            order = sorted(sp_cal.index)
-            random.Random(cal_species).shuffle(order)  # stable shuffle: same order on every visit
-            todo = [k for k in order if pd.isna(sp_cal.loc[k, "answer"])]
-            n_done = len(sp_cal) - len(todo)
-            st.progress(n_done / len(sp_cal), text=f"{n_done} of {len(sp_cal)} clips answered for {cal_species}")
+            if calib_mode == "Newest first":
+                waiting = cal[cal["answer"].isna()].copy()
+                # Newest night first; within a night a stable shuffle, so species are mixed
+                # but the order doesn't change between visits.
+                waiting["_order"] = [random.Random(k).random() for k in waiting["key"]]
+                waiting = waiting.sort_values(["Date", "_order"], ascending=[False, True])
+                todo = list(waiting["key"])
+                newest = cal[cal["Date"] == cal["Date"].max()]
+                n_new_done = int(newest["answer"].notna().sum())
+                st.progress(n_new_done / len(newest),
+                            text=f"{n_new_done} of {len(newest)} answered from last night's sample · "
+                                 f"{len(todo):,} waiting in all")
+                cal_species = waiting["Com_Name"].iloc[0] if todo else None
+                sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
+                clip_heading = "**Next clip.**"
+            else:
+                cal_species = st.selectbox(
+                    "Species", list(progress.index), key="calib_species",
+                    format_func=lambda sp: (f"{sp}: {progress.loc[sp, 'answered']} of "
+                                            f"{progress.loc[sp, 'sampled']} answered"),
+                    help="Species with the most clips are listed first. Each can hold up to "
+                         f"{target} clips once the sample is complete.",
+                )
+                sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
+                order = sorted(sp_cal.index)
+                random.Random(cal_species).shuffle(order)  # stable shuffle: same order on every visit
+                todo = [k for k in order if pd.isna(sp_cal.loc[k, "answer"])]
+                n_done = len(sp_cal) - len(todo)
+                st.progress(n_done / len(sp_cal), text=f"{n_done} of {len(sp_cal)} clips answered for {cal_species}")
+                clip_heading = f"**Clip {n_done + 1} of {len(sp_cal)}.**"
 
             if todo:
                 key = todo[0]
                 sci = sp_cal.loc[key, "Sci_Name"]
                 with st.container(border=True):
-                    st.markdown(f"**Clip {n_done + 1} of {len(sp_cal)}.** Is this a **{cal_species}**?")
+                    st.markdown(f"{clip_heading} Is this a **{cal_species}**?")
                     g_col, r_col = st.columns(2, gap="medium")
                     with g_col:
                         st.caption("🏡 Your garden")
@@ -4735,52 +4793,55 @@ elif page == "Data Quality":
                     for b_col, (answer, label) in zip(b_cols, CALIB_ANSWERS.items()):
                         b_col.button(label, key=f"calib_{answer}_{key}", width="stretch",
                                      on_click=save_calibration_answer, args=(key, answer))
+            elif cal_species is None:
+                st.success("Every clip sampled so far is answered. New ones arrive each night after 03:45.")
             else:
                 st.success(f"Every {cal_species} clip sampled so far is answered. More arrive each night "
                            f"until each confidence band has 25.")
 
             last = st.session_state.get("calib_last")
-            if last and last in sp_cal.index:
+            if last and last in set(cal["key"]):
                 st.button("↩️ Undo last answer", key="calib_undo",
                           on_click=save_calibration_answer, args=(last, None))
 
             # ── Results so far ──
-            answered = sp_cal[sp_cal["answer"].notna()]
-            with st.expander(f"Results so far for {cal_species} ({len(answered)} answered)", expanded=False):
-                if answered.empty:
-                    st.caption("Answer some clips to see results.")
-                else:
-                    band_totals = species_band_counts(*db_signature, cal_species)
-                    rows, weighted, weight_sum = [], 0.0, 0
-                    for b, label in enumerate(cal_bands):
-                        in_band = answered[answered["band"] == b]
-                        yes = int((in_band["answer"] == "yes").sum())
-                        n = len(in_band)
-                        low, high = wilson_interval(yes, n)
-                        rows.append({
-                            "Confidence": label, "Answered": n, "Yes": yes,
-                            "No": int((in_band["answer"] == "no").sum()),
-                            "Can't tell": int((in_band["answer"] == "unsure").sum()),
-                            "Correct": (yes / n) if n else None,
-                            "95% range": f"{low:.0%}–{high:.0%}" if n else "",
-                            "Detections in band": band_totals[b] if b < len(band_totals) else 0,
-                        })
-                        if n and b < len(band_totals):
-                            weighted += band_totals[b] * yes / n
-                            weight_sum += band_totals[b]
-                    st.dataframe(
-                        pd.DataFrame(rows), hide_index=True, width="stretch",
-                        column_config={"Correct": st.column_config.ProgressColumn(
-                            "Correct", format="percent", min_value=0, max_value=1)},
-                    )
-                    if weight_sum:
-                        st.metric("Estimated share of all its detections that are correct",
-                                  f"{weighted / weight_sum:.0%}",
-                                  help="Each band's result weighted by how many detections fall in that band, "
-                                       "covering only bands with answers. The sample deliberately takes equal "
-                                       "numbers per band, so an unweighted average would mislead.")
-                    st.caption("'Can't tell' counts as not confirmed, as in Singer et al. (2024). "
-                               "Ranges are 95% Wilson intervals; they narrow as more clips are answered.")
+            if cal_species is not None:
+                answered = sp_cal[sp_cal["answer"].notna()]
+                with st.expander(f"Results so far for {cal_species} ({len(answered)} answered)", expanded=False):
+                    if answered.empty:
+                        st.caption("Answer some clips to see results.")
+                    else:
+                        band_totals = species_band_counts(*db_signature, cal_species)
+                        rows, weighted, weight_sum = [], 0.0, 0
+                        for b, label in enumerate(cal_bands):
+                            in_band = answered[answered["band"] == b]
+                            yes = int((in_band["answer"] == "yes").sum())
+                            n = len(in_band)
+                            low, high = wilson_interval(yes, n)
+                            rows.append({
+                                "Confidence": label, "Answered": n, "Yes": yes,
+                                "No": int((in_band["answer"] == "no").sum()),
+                                "Can't tell": int((in_band["answer"] == "unsure").sum()),
+                                "Correct": (yes / n) if n else None,
+                                "95% range": f"{low:.0%}–{high:.0%}" if n else "",
+                                "Detections in band": band_totals[b] if b < len(band_totals) else 0,
+                            })
+                            if n and b < len(band_totals):
+                                weighted += band_totals[b] * yes / n
+                                weight_sum += band_totals[b]
+                        st.dataframe(
+                            pd.DataFrame(rows), hide_index=True, width="stretch",
+                            column_config={"Correct": st.column_config.ProgressColumn(
+                                "Correct", format="percent", min_value=0, max_value=1)},
+                        )
+                        if weight_sum:
+                            st.metric("Estimated share of all its detections that are correct",
+                                      f"{weighted / weight_sum:.0%}",
+                                      help="Each band's result weighted by how many detections fall in that band, "
+                                           "covering only bands with answers. The sample deliberately takes equal "
+                                           "numbers per band, so an unweighted average would mislead.")
+                        st.caption("'Can't tell' counts as not confirmed, as in Singer et al. (2024). "
+                                   "Ranges are 95% Wilson intervals; they narrow as more clips are answered.")
 
     elif dq_view == "Accuracy":
         st.caption(
