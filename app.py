@@ -1167,6 +1167,39 @@ def enrich_detection_data(data, species_catalog):
     return data.drop(columns="UK_Common_Name")
 
 
+@st.cache_data(max_entries=2, show_spinner=False)
+def one_off_species_days(db_path, db_mtime_ns, db_size):
+    """Species-days with exactly one detection, as "Com_Name|YYYY-MM-DD" keys.
+
+    Counted over everything the recorder saved (not the sidebar's filters), so a
+    detection's status doesn't change with the confidence slider. Rationale and
+    test on this site's data: a bird within range almost always calls more than
+    once; certainly-present species had a lone detection on only 3.3% of days.
+    """
+    with sqlite_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT Com_Name, Date FROM detections GROUP BY Com_Name, Date HAVING COUNT(*) = 1"
+        ).fetchall()
+    return frozenset(f"{com}|{date}" for com, date in rows)
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def one_off_detections(db_path, db_mtime_ns, db_size, start_date, end_date):
+    """The lone detections themselves (species heard just once that day) in a date range."""
+    with sqlite_connection(db_path) as conn:
+        return pd.read_sql_query(
+            """
+            SELECT d.Date, d.Time, d.Com_Name, d.Sci_Name, d.Confidence, d.File_Name
+            FROM detections d
+            JOIN (SELECT Com_Name, Date FROM detections GROUP BY Com_Name, Date HAVING COUNT(*) = 1) s
+              ON s.Com_Name = d.Com_Name AND s.Date = d.Date
+            WHERE d.Date BETWEEN ? AND ?
+            ORDER BY d.Date DESC, d.Time DESC
+            """,
+            conn, params=(str(start_date), str(end_date)),
+        )
+
+
 @st.cache_resource(max_entries=1)
 def load_detection_rows(
     db_path,
@@ -1180,6 +1213,7 @@ def load_detection_rows(
     end_date=None,
     years=(),
     months=(),
+    drop_one_offs=False,
 ):
     where_sql, params = sql_where_clause(
         min_conf=min_conf,
@@ -1196,6 +1230,11 @@ def load_detection_rows(
     )
     with sqlite_connection(db_path) as conn:
         data = pd.read_sql_query(query, conn, params=params)
+    if drop_one_offs and len(data):
+        one_offs = one_off_species_days(db_path, db_mtime_ns, db_size)
+        if one_offs:
+            keys = data["Com_Name"].astype(str) + "|" + data["Date"].astype(str)
+            data = data[~keys.isin(one_offs)].reset_index(drop=True)
     return enrich_detection_data(data, species_catalog)
 
 
@@ -3086,6 +3125,7 @@ active_bird_filters = sum([
     bool(st.session_state.get("f_status")),
     st.session_state.get("f_min_conf", conf_floor) > conf_floor,
     not st.session_state.get("f_exclude", True),
+    not st.session_state.get("f_one_offs", True),
 ])
 with st.sidebar.expander(
     "🐦 Filter birds" + (f" ({active_bird_filters} active)" if active_bird_filters else ""),
@@ -3111,6 +3151,14 @@ with st.sidebar.expander(
             "species, listen to it on Data Quality → Review recordings."
         ),
     )
+    hide_one_offs = st.checkbox(
+        "Hide one-off detections", value=True, key="f_one_offs",
+        help=(
+            "Leaves out a species on any day it was detected only once. A bird within range "
+            "almost always calls more than once, so lone detections are mostly misidentifications. "
+            "They're listed, with recordings, on Data Quality → Checks."
+        ),
+    )
     exclude_review = st.checkbox(
         "Hide unconfirmed and false-positive species", value=True, key="f_exclude",
         help="Leaves out species still marked 'Review Recording', plus any marked 'False Positive' in the past.",
@@ -3124,6 +3172,7 @@ query_common = {
     "min_conf": min_conf,
     "species": tuple(species_list),
     "sci_names": filtered_status_sci_names,
+    "drop_one_offs": hide_one_offs,
 }
 query_dated = {
     **query_common,
@@ -3181,6 +3230,7 @@ if page == "Data Quality":
         end_date=end_date,
         years=tuple(selected_years),
         months=tuple(selected_months),
+        drop_one_offs=hide_one_offs,
     )
 
 daily_available_dates = (
@@ -4405,6 +4455,59 @@ elif page == "Data Quality":
                         st.rerun()
 
     elif dq_view == "Checks":
+
+        # ── One-off detections ──
+        st.subheader("One-off detections")
+        st.caption(
+            "Species detected only once on a given day. A bird within range almost always calls more "
+            "than once (at this site, birds that are certainly present had a lone detection on only "
+            "3% of days), so these are mostly misidentifications. "
+            + ("They're currently hidden from the rest of the dashboard; untick 'Hide one-off "
+               "detections' under 🐦 Filter birds to include them." if hide_one_offs
+               else "They're currently included in the dashboard.")
+        )
+        oo = one_off_detections(*db_signature, start_date, end_date)
+        o1, o2, o3 = st.columns(3)
+        o1.metric("One-off detections", f"{len(oo):,}", help="In the period chosen in the sidebar.")
+        o2.metric("Species involved", f"{oo['Com_Name'].nunique():,}")
+        o3.metric("Species seen only as one-offs",
+                  f"{len(set(oo['Com_Name']) - set(filtered['Com_Name'])) if hide_one_offs else '—'}",
+                  help="Species in this period whose every day had just one detection, so the filter hides them completely.")
+        if len(oo):
+            st.dataframe(
+                oo[["Date", "Time", "Com_Name", "Confidence"]].rename(columns={"Com_Name": "Species"}),
+                hide_index=True, width="stretch", height=min(38 * len(oo) + 40, 300),
+                column_config={"Confidence": st.column_config.NumberColumn(format="%.2f")},
+            )
+            if available_clip_keys():
+                prefix = clips_prefix(r2_settings())
+                oo = oo.assign(key=prefix + "/" + oo["Date"].astype(str) + "/" + oo["File_Name"].map(safe_clip_name))
+                playable = oo[oo["key"].isin(available_clip_keys())]
+                if len(playable):
+                    labels = [f"{r.Com_Name} · {pd.to_datetime(r.Date):%d %b} {str(r.Time)[:5]} · {r.Confidence:.0%}"
+                              for r in playable.itertuples()]
+                    pick = st.selectbox(f"Listen to a one-off ({len(playable):,} with recordings)", labels,
+                                        key="oneoff_listen")
+                    row = playable.iloc[labels.index(pick)]
+                    l_col, r_col = st.columns(2, gap="medium")
+                    with l_col:
+                        st.caption("🏡 Your garden")
+                        st.audio(clip_url(row["key"]), format="audio/mpeg")
+                        try:
+                            show_spectrogram(clip_spectrogram(row["key"]), key=f"spec_oneoff_{row['key']}")
+                        except Exception:
+                            st.caption("Couldn't draw a spectrogram for this recording.")
+                    with r_col:
+                        st.caption(f"📚 Reference {row['Com_Name']}")
+                        ref = fetch_bird_audio(row["Sci_Name"])
+                        if ref and ref["file"]:
+                            st.audio(ref["file"], format=ref["format"])
+                            ref_spec = reference_spectrogram(ref["file"])
+                            if ref_spec is not None:
+                                show_spectrogram(ref_spec, key=f"spec_oneoff_ref_{row['key']}")
+                        else:
+                            st.caption("No reference recording found on Wikimedia Commons.")
+        st.divider()
 
         # ── Confidence Distribution ──
         st.subheader("Confidence Distribution")
