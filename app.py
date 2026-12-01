@@ -3071,14 +3071,17 @@ def news_period_comparison(all_data, start_date, end_date):
     window_counts = daily_counts.rolling(days, min_periods=days).sum().dropna()
     if len(window_counts) < 5:
         return None
-    species_by_day = dated.groupby(dates)["Com_Name"].agg(set).reindex(all_dates)
-    species_by_day = species_by_day.apply(lambda s: s if isinstance(s, set) else set())
-    window_species = [
-        len(set().union(*species_by_day.iloc[i - days + 1:i + 1]))
-        for i in range(days - 1, len(species_by_day))
-    ]
+    # Day x species presence grid; a species counts in a window if it was heard
+    # on any day of it. (Avoids storing Python sets in a Series, which pandas 3
+    # silently turns into empty values.)
+    presence = (
+        pd.crosstab(dates, dated["Com_Name"]).gt(0)
+        .reindex(all_dates, fill_value=False)
+        .astype(int)
+    )
+    window_species = presence.rolling(days, min_periods=days).max().dropna().sum(axis=1)
     label = "vs a typical day" if days == 1 else f"vs a typical {days}-day period"
-    return float(window_counts.median()), float(np.median(window_species)), label
+    return float(window_counts.median()), float(window_species.median()), label
 
 
 def pct_delta(value, baseline):
