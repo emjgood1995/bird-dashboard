@@ -87,6 +87,14 @@ Daily maximum and minimum temperature, total rainfall and maximum wind speed com
 
 These describe association, not cause: for example, a cold day can also be a short winter day.
 
+**Which species respond to the weather.** This compares each species' activity across kinds of weather while keeping the time of year out of it:
+- **Like with like.** Each day is compared only with days in the same month. A species' activity on a day is its detections divided by its average for that month, using only months in which it was heard on at least 3 days. Without this step, "warm days" would mostly mean "summer", and summer visitors would wrongly look like birds that prefer warmth.
+- **The groups.** For wind and warmth, the windiest (or warmest) third of each month's days is compared with the calmest (or coolest) third. For rain, rainy days are compared with dry days, at the threshold chosen on the page.
+- **The effect** is the average activity in the first group divided by the average in the second, shown as a percentage change. A species needs to have been heard on at least 20 days, with at least 8 days in each group.
+- **Uncertainty.** 95% ranges come from a bootstrap: days are resampled 1,000 times (Efron & Tibshirani 1993).
+- **Testing many species at once.** At a 95% level, roughly 1 in 20 species would show a "difference" by chance alone. A difference is therefore called *clear* only if it also passes a 10% false discovery rate (Benjamini & Hochberg 1995). Differences whose range excludes no change but which fail that test are shown as *possible*.
+- **Hearing versus behaviour.** Wind and rain add noise and make every bird harder to detect. The *All birds* line shows that overall shift, so a species is only behaving differently if it sits clearly away from that line, not just away from zero.
+
 ### 8. How species relate
 
 The **NMDS** map places species with similar timing near each other.
@@ -128,8 +136,10 @@ Garden and reference spectrograms always share the same time and frequency scale
 
 ### References
 
+- Benjamini, Y. & Hochberg, Y. (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society: Series B* 57(1), 289–300. [doi:10.1111/j.2517-6161.1995.tb02031.x](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x)
 - Bray, J. R. & Curtis, J. T. (1957). An ordination of the upland forest communities of southern Wisconsin. *Ecological Monographs* 27(4), 325–349. [doi:10.2307/1942268](https://doi.org/10.2307/1942268)
 - Clarke, K. R. (1993). Non-parametric multivariate analyses of changes in community structure. *Australian Journal of Ecology* 18(1), 117–143. [doi:10.1111/j.1442-9993.1993.tb00438.x](https://doi.org/10.1111/j.1442-9993.1993.tb00438.x)
+- Efron, B. & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. New York: Chapman & Hall.
 - Hersbach, H. et al. (2020). The ERA5 global reanalysis. *Quarterly Journal of the Royal Meteorological Society* 146(730), 1999–2049. [doi:10.1002/qj.3803](https://doi.org/10.1002/qj.3803)
 - Kahl, S., Wood, C. M., Eibl, M. & Klinck, H. (2021). BirdNET: a deep learning solution for avian diversity monitoring. *Ecological Informatics* 61, 101236. [doi:10.1016/j.ecoinf.2021.101236](https://doi.org/10.1016/j.ecoinf.2021.101236)
 - Kish, L. (1965). *Survey Sampling*. New York: Wiley.

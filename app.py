@@ -3570,6 +3570,92 @@ daily_available_dates = (
     else []
 )
 
+# ---- Which species respond to the weather ----
+WEATHER_MORE = "#2f6f9f"   # blue: more active (validated as a pair for colour-blind readers)
+WEATHER_LESS = "#b4552f"   # orange: less active
+WEATHER_EFFECT_VARS = {
+    # label: (column, high group, low group)
+    "Wind": ("wind_max", "the windiest third of days", "the calmest third"),
+    "Rain": ("precip_sum", "rainy days", "dry days"),
+    "Warmth": ("temp_max", "the warmest third of days", "the coolest third"),
+}
+
+
+@st.cache_data(max_entries=12, show_spinner="Comparing species across the weather…")
+def species_weather_effects(day_counts, weather, variable, rain_thresh, n_boot=1000):
+    """How much more (or less) active each species is in one kind of weather.
+
+    Like is compared with like: each day is compared only with days in the same
+    month, so warm days aren't just summer days. A species' activity on a day is its
+    detections divided by its average for that month (months it was heard on 3+ days).
+    The effect is mean activity on "high" days (windiest/warmest third of that month's
+    days, or rainy days) divided by mean activity on "low" days, minus 1.
+
+    95% ranges come from resampling days (bootstrap, 1,000 draws). Because many species
+    are tested at once, the "clear" label also needs a false discovery rate of 10% or
+    less (Benjamini & Hochberg 1995).
+    """
+    counts = day_counts.pivot_table(index="date", columns="Com_Name", values="n",
+                                    aggfunc="sum", fill_value=0)
+    wx = weather.set_index("date")[variable].dropna()
+    days = sorted(set(counts.index) & set(wx.index))  # days the recorder was running
+    if len(days) < 30:
+        return pd.DataFrame()
+    counts = counts.reindex(days, fill_value=0)
+    x = wx.reindex(days).to_numpy(dtype=float)
+    mcode, _ = pd.factorize(pd.Index([pd.Timestamp(d).to_period("M") for d in days]))
+    n_months = mcode.max() + 1
+    if variable == "precip_sum":
+        high, low = x >= rain_thresh, x < rain_thresh
+    else:
+        q1 = pd.Series(x).groupby(mcode).transform(lambda v: v.quantile(1 / 3)).to_numpy()
+        q2 = pd.Series(x).groupby(mcode).transform(lambda v: v.quantile(2 / 3)).to_numpy()
+        high, low = x >= q2, x <= q1
+
+    rng = np.random.default_rng(0)
+    rows = []
+    series = {"All birds": counts.sum(axis=1).to_numpy(dtype=float)}
+    series.update({sp: counts[sp].to_numpy(dtype=float) for sp in counts.columns})
+    for sp, y in series.items():
+        heard_days = np.bincount(mcode, weights=(y > 0).astype(float), minlength=n_months)
+        active = heard_days[mcode] >= 3
+        if (y[active] > 0).sum() < 20:
+            continue
+        month_mean = (np.bincount(mcode[active], weights=y[active], minlength=n_months)
+                      / np.maximum(np.bincount(mcode[active], minlength=n_months), 1))
+        rel = np.where(active, y / np.where(month_mean[mcode] > 0, month_mean[mcode], 1), np.nan)
+        h, l = rel[active & high], rel[active & low]
+        if len(h) < 8 or len(l) < 8 or h.mean() == 0 or l.mean() == 0:
+            continue
+        bh = rng.choice(h, (n_boot, len(h))).mean(axis=1)
+        bl = rng.choice(l, (n_boot, len(l))).mean(axis=1)
+        log_ratio = np.log(np.maximum(bh, 1e-9)) - np.log(np.maximum(bl, 1e-9))
+        lo, hi = np.exp(np.percentile(log_ratio, [2.5, 97.5]))
+        p = min(1.0, 2 * min((log_ratio <= 0).mean(), (log_ratio >= 0).mean()) + 1 / n_boot)
+        rows.append({"Species": sp, "ratio": h.mean() / l.mean(), "lo": lo, "hi": hi, "p": p,
+                     "n_high": len(h), "n_low": len(l)})
+    res = pd.DataFrame(rows)
+    if res.empty:
+        return res
+    sp_mask = res["Species"] != "All birds"
+    ps = res.loc[sp_mask, "p"].to_numpy()
+    if len(ps):
+        order = np.argsort(ps)
+        adj = ps[order] * len(ps) / np.arange(1, len(ps) + 1)
+        q = np.empty(len(ps))
+        q[order] = np.minimum(np.minimum.accumulate(adj[::-1])[::-1], 1)
+        res.loc[sp_mask, "q"] = q
+    excludes_zero = (res["lo"] > 1) | (res["hi"] < 1)
+    res["evidence"] = np.where(excludes_zero & (res["q"] <= 0.10), "Clear",
+                               np.where(excludes_zero, "Possible", "No clear difference"))
+    return res.sort_values("ratio").reset_index(drop=True)
+
+
+def ratio_label(ratio):
+    """A ratio as a signed percentage change, e.g. 1.25 → '+25%'."""
+    return f"{(ratio - 1) * 100:+.0f}%"
+
+
 def default_daily_overview_date(available_dates):
     if not available_dates:
         return None
@@ -4684,6 +4770,89 @@ elif page == "Daily Rhythms":
                               texttemplate="%{text} days", textposition="outside")
             fig.update_layout(height=320)
             st.plotly_chart(style_fig(fig), width="stretch")
+
+            # ── Which species respond to the weather ──
+            st.divider()
+            st.subheader("Which species respond to the weather")
+            wx_choice = st.radio("Weather", list(WEATHER_EFFECT_VARS), horizontal=True, key="w_sp_var")
+            wx_col, wx_high, wx_low = WEATHER_EFFECT_VARS[wx_choice]
+            if wx_choice == "Rain":
+                wx_low = f"dry days (under {rain_thresh:g} mm)"
+                wx_high = f"rainy days ({rain_thresh:g} mm or more)"
+            st.caption(
+                f"Each species' activity on {wx_high} compared with {wx_low}, within the same month, so the "
+                "time of year doesn't count as weather. A species needs to be heard on 20+ days to be included. "
+                "**Filled dots** are clear differences, still significant after allowing for testing many "
+                "species at once; **hollow dots** are possible differences that may be chance. Wind and rain "
+                "also make birds harder to hear, so compare each species with the *All birds* line."
+            )
+            day_counts = w_df.groupby(["date", "Com_Name"]).size().reset_index(name="n")
+            effects = species_weather_effects(
+                day_counts, weather_daily[["date", "temp_max", "precip_sum", "wind_max"]],
+                wx_col, rain_thresh)
+            if effects.empty:
+                st.info("Not enough days to compare yet. Choose a longer period in the sidebar "
+                        "(All time works best).")
+            else:
+                all_birds = effects[effects["Species"] == "All birds"]
+                spp = effects[effects["Species"] != "All birds"]
+                shown = spp[spp["evidence"] != "No clear difference"]
+                if shown.empty:
+                    st.info(f"No species is clearly more or less active on {wx_high} in this period.")
+                else:
+                    fig = go.Figure()
+                    for (direction, colour), part in shown.groupby(
+                            [np.where(shown["ratio"] > 1, "More", "Less"),
+                             np.where(shown["ratio"] > 1, WEATHER_MORE, WEATHER_LESS)]):
+                        for evidence, sub in part.groupby("evidence"):
+                            clear = evidence == "Clear"
+                            fig.add_trace(go.Scatter(
+                                x=sub["ratio"], y=sub["Species"], mode="markers",
+                                name=f"{direction} active · {evidence.lower()}",
+                                marker=dict(size=10, color=colour if clear else "#ffffff",
+                                            line=dict(width=2, color=colour)),
+                                error_x=dict(type="data", symmetric=False, array=sub["hi"] - sub["ratio"],
+                                             arrayminus=sub["ratio"] - sub["lo"], color=colour, thickness=2,
+                                             width=0),
+                                customdata=np.stack([
+                                    sub["ratio"].map(ratio_label), sub["lo"].map(ratio_label),
+                                    sub["hi"].map(ratio_label), sub["n_high"], sub["n_low"]], axis=-1),
+                                hovertemplate=("<b>%{y}</b><br>%{customdata[0]} activity "
+                                               "(95% range %{customdata[1]} to %{customdata[2]})<br>"
+                                               "%{customdata[3]} vs %{customdata[4]} days<extra></extra>"),
+                            ))
+                    fig.add_vline(x=1, line=dict(color="#6b6a63", width=1))
+                    if len(all_birds):
+                        ab = float(all_birds["ratio"].iloc[0])
+                        fig.add_trace(go.Scatter(
+                            x=[ab, ab], y=[shown["Species"].iloc[0], shown["Species"].iloc[-1]], mode="lines",
+                            line=dict(color="#6b6a63", width=1.5, dash="dash"),
+                            name=f"All birds ({ratio_label(ab)})", hoverinfo="skip"))
+                    # Axis from −80% to +400%, widened only as far as needed to show every dot;
+                    # long ranges run off the edge (hover shows them in full).
+                    ticks = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10]
+                    x_lo = min(0.2, shown["ratio"].min() / 1.3)
+                    x_hi = max(5, shown["ratio"].max() * 1.3)
+                    fig.update_layout(
+                        height=max(260, 34 * len(shown) + 110),
+                        xaxis=dict(type="log", title=f"Activity on {wx_high} vs {wx_low}",
+                                   tickvals=ticks, ticktext=["−90%", "−75%", "−50%", "−25%", "no change",
+                                                             "+50%", "+100%", "+200%", "+400%", "+900%"],
+                                   range=[np.log10(x_lo), np.log10(x_hi)]),
+                        yaxis=dict(title="", categoryorder="array", categoryarray=list(shown["Species"])),
+                        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None),
+                        margin=dict(t=70),
+                    )
+                    st.plotly_chart(style_fig(fig), width="stretch", key=f"w_sp_chart_{wx_choice}")
+                with st.expander(f"All {len(spp)} species tested"):
+                    table = spp.sort_values("ratio", ascending=False).assign(
+                        Change=lambda t: t["ratio"].map(ratio_label),
+                        Range=lambda t: t["lo"].map(ratio_label) + " to " + t["hi"].map(ratio_label),
+                        Days=lambda t: t["n_high"].astype(str) + " vs " + t["n_low"].astype(str),
+                    )[["Species", "Change", "Range", "evidence", "Days"]].rename(
+                        columns={"Range": "95% range", "evidence": "Evidence"})
+                    st.dataframe(table, hide_index=True, width="stretch")
+                    st.caption("Method: Data Quality → 📖 Methods, section 7.")
 
 # ── Data Quality ─────────────────────────────────────────────────
 elif page == "Data Quality":
