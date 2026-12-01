@@ -1,8 +1,15 @@
-streamlit
-pandas
-plotly
-openpyxl
-requests
-scipy
-scikit-learn
-boto3
+# Pinned to the versions the dashboard was last tested with (Python 3.12).
+# Streamlit Cloud installs exactly these, so library updates can't change the
+# live site unexpectedly. To upgrade: bump a version here, test locally, then
+# deploy.
+streamlit==1.67.0
+pandas==3.1.2
+numpy==2.5.5
+pyarrow==26.0.1
+plotly==7.2.0
+pydeck==0.9.3
+openpyxl==3.1.5
+requests==2.34.2
+scipy==1.18.1
+scikit-learn==1.9.1
+boto3==1.44.16

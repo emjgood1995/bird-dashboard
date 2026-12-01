@@ -160,34 +160,50 @@ st.markdown("""
     border-radius: 10px !important;
     border-color: var(--border) !important;
   }
-  section[data-testid="stMain"] .stRadio [role="radiogroup"] {
+  /* Option buttons in the main area: radios styled as pills.
+     Streamlit 1.67 structure: [stRadioGroup] > div[data-selected] (one per
+     option) > label[stRadioOption] > span(input) + div > (circle div,
+     markdown); an optional [stRadioCaption] follows the label. */
+  [data-testid="stMain"] [data-testid="stRadioGroup"] {
     gap: 8px !important;
     flex-wrap: wrap !important;
   }
-  section[data-testid="stMain"] .stRadio [role="radiogroup"] label {
+  [data-testid="stMain"] [data-testid="stRadioGroup"] > div {
     background: #ffffff !important;
     border: 1px solid rgba(26,36,22,0.14) !important;
     border-radius: 999px !important;
     box-shadow: 0 2px 8px rgba(26,36,22,0.04) !important;
     padding: 7px 13px !important;
     margin: 0 !important;
+    cursor: pointer !important;
+    position: relative !important;
   }
-  section[data-testid="stMain"] .stRadio [role="radiogroup"] label > div:first-child {
+  /* Stretch each option's clickable label over its whole pill/tab, so clicking
+     the padding or the description (which sits outside the label) selects it. */
+  [data-testid="stMain"] [data-testid="stRadioOption"]::after {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    z-index: 1 !important;
+  }
+  [data-testid="stMain"] [data-testid="stRadioCaption"] {
+    pointer-events: none !important;
+  }
+  [data-testid="stMain"] [data-testid="stRadioOption"] > div > div:first-child:not([data-testid]) {
     display: none !important;
   }
-  section[data-testid="stMain"] .stRadio [role="radiogroup"] label[data-checked="true"],
-  section[data-testid="stMain"] .stRadio [role="radiogroup"] label:has(input:checked) {
+  [data-testid="stMain"] [data-testid="stRadioGroup"] > div[data-selected="true"] {
     background: rgba(61,107,68,0.13) !important;
     border-color: rgba(61,107,68,0.55) !important;
   }
-  section[data-testid="stMain"] .stRadio [role="radiogroup"] label p {
+  [data-testid="stMain"] [data-testid="stRadioOption"] p {
     font-size: 0.95rem !important;
     font-weight: 700 !important;
     line-height: 1.2 !important;
   }
 
   /* Page view switchers (page_tabs helper): styled as a full-width tab bar */
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] {
+  [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] {
     display: grid !important;
     grid-auto-flow: column !important;
     grid-auto-columns: minmax(0, 1fr) !important;
@@ -195,49 +211,44 @@ st.markdown("""
     border-bottom: 2px solid rgba(26,36,22,0.14) !important;
     margin-bottom: 1.25rem !important;
   }
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label {
+  [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] > div {
     background: transparent !important;
     border: none !important;
     border-bottom: 4px solid transparent !important;
     border-radius: 0 !important;
     box-shadow: none !important;
-    padding: 12px 16px 12px 16px !important;
+    padding: 12px 16px !important;
     margin: 0 0 -2px 0 !important;
-    cursor: pointer !important;
-    align-items: flex-start !important;
     transition: background 0.15s ease, border-color 0.15s ease !important;
   }
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label:hover {
+  [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] > div:hover {
     background: rgba(61,107,68,0.06) !important;
   }
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label[data-checked="true"],
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label:has(input:checked) {
+  [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] > div[data-selected="true"] {
     background: rgba(61,107,68,0.10) !important;
     border-bottom-color: var(--accent, #3d6b44) !important;
   }
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label p {
+  [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioOption"] p {
     font-size: 1.12rem !important;
     font-weight: 800 !important;
   }
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label [data-testid="stCaptionContainer"] p,
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label small,
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label [data-testid="stWidgetLabel"] + div p {
+  [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioCaption"] p {
     font-size: 0.85rem !important;
     font-weight: 500 !important;
     color: var(--muted, #4a5c44) !important;
     margin-top: 2px !important;
   }
-  section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label:not(:has(input:checked)) p {
+  [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] > div:not([data-selected="true"]) p {
     opacity: 0.78 !important;
   }
   @media (max-width: 700px) {
-    section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label {
+    [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] > div {
       padding: 10px 8px !important;
     }
-    section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label p {
+    [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioOption"] p {
       font-size: 0.98rem !important;
     }
-    section[data-testid="stMain"] [class*="st-key-pagetabs_"] [role="radiogroup"] label [data-testid="stCaptionContainer"] {
+    [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioCaption"] {
       display: none !important;
     }
   }
@@ -3123,15 +3134,15 @@ if page == "Garden News":
             st.markdown('<div class="daily-controls-spacer"></div>', unsafe_allow_html=True)
             prev_col, latest_col, next_col = st.columns([0.55, 1.2, 0.55], gap="small")
             with prev_col:
-                if st.button("‹", use_container_width=True, disabled=current_idx == 0, help="Previous day", key="daily_prev_day"):
+                if st.button("‹", width="stretch", disabled=current_idx == 0, help="Previous day", key="daily_prev_day"):
                     st.session_state["daily_overview_date"] = daily_available_dates[current_idx - 1]
                     st.rerun()
             with latest_col:
-                if st.button("Latest", use_container_width=True, disabled=current_idx == len(daily_available_dates) - 1, key="daily_latest_day"):
+                if st.button("Latest", width="stretch", disabled=current_idx == len(daily_available_dates) - 1, key="daily_latest_day"):
                     st.session_state["daily_overview_date"] = daily_available_dates[-1]
                     st.rerun()
             with next_col:
-                if st.button("›", use_container_width=True, disabled=current_idx == len(daily_available_dates) - 1, help="Next day", key="daily_next_day"):
+                if st.button("›", width="stretch", disabled=current_idx == len(daily_available_dates) - 1, help="Next day", key="daily_next_day"):
                     st.session_state["daily_overview_date"] = daily_available_dates[current_idx + 1]
                     st.rerun()
 
@@ -3238,7 +3249,7 @@ if page == "Garden News":
                             [{"Headline": i["headline"], "Detail": i["detail"]} for i in hidden_news_insights]
                         ),
                         hide_index=True,
-                        use_container_width=True,
+                        width="stretch",
                     )
 
             st.divider()
@@ -3324,7 +3335,7 @@ if page == "Garden News":
                 )
                 species_table["First"] = species_table["First"].dt.strftime(fmt)
                 species_table["Last"] = species_table["Last"].dt.strftime(fmt)
-                st.dataframe(species_table, hide_index=True, use_container_width=True)
+                st.dataframe(species_table, hide_index=True, width="stretch")
 
             # ── Comings and goings ──
             st.divider()
@@ -3368,7 +3379,7 @@ if page == "Garden News":
                     st.dataframe(
                         arrivals.assign(first=arrivals["first"].dt.strftime("%d %b"))[
                             ["Com_Name", "first", "detections", "note"]],
-                        hide_index=True, use_container_width=True,
+                        hide_index=True, width="stretch",
                         column_config={"Com_Name": "Species", "first": "First heard",
                                        "detections": "Detections", "note": ""},
                     )
@@ -3381,7 +3392,7 @@ if page == "Garden News":
                     st.dataframe(
                         gone_quiet.assign(last=gone_quiet["last"].dt.strftime("%d %b"))[
                             ["Com_Name", "last", "days"]],
-                        hide_index=True, use_container_width=True,
+                        hide_index=True, width="stretch",
                         column_config={"Com_Name": "Species", "last": "Last heard",
                                        "days": st.column_config.NumberColumn(
                                            "Days heard before", format="%d")},
@@ -3527,7 +3538,7 @@ elif page == "Trends":
             table["First seen"] = table["First seen"].dt.strftime("%d %b %Y")
             if not multi_year:
                 table = table.drop(columns="New to the garden")
-            st.dataframe(table, hide_index=True, use_container_width=True)
+            st.dataframe(table, hide_index=True, width="stretch")
 
         st.divider()
 
@@ -3753,7 +3764,7 @@ elif page == "Daily Rhythms":
                 night_tbl = night_tbl.sort_values(["Share", "Night"], ascending=False).reset_index()
                 st.dataframe(
                     night_tbl[["Com_Name", "Status", "Night", "Total", "Share"]],
-                    hide_index=True, use_container_width=True,
+                    hide_index=True, width="stretch",
                     height=min(38 * len(night_tbl) + 40, 420),
                     column_config={
                         "Com_Name": "Species",
@@ -4378,7 +4389,7 @@ elif page == "Species":
             img_col, text_col = st.columns([1, 2], gap="large")
             with img_col:
                 if wiki and wiki["thumbnail_url"]:
-                    st.image(wiki["thumbnail_url"], use_container_width=True)
+                    st.image(wiki["thumbnail_url"], width="stretch")
                 bird_audio = fetch_bird_audio(se_sci)
                 if bird_audio and bird_audio["file"]:
                     st.audio(bird_audio["file"], format=bird_audio["format"])
@@ -4509,7 +4520,7 @@ elif page == "Species":
             st.dataframe(
                 summary.drop(columns="Sci_Name").rename(columns={"Com_Name": "Species"}),
                 hide_index=True,
-                use_container_width=True,
+                width="stretch",
                 height=min(38 * len(summary) + 40, 560),
                 on_select=open_species_profile,
                 selection_mode="single-row",
@@ -4965,7 +4976,7 @@ elif page == "Nearby Sightings":
                     column_config={
                         "iNat link": st.column_config.LinkColumn("iNat link", display_text="View"),
                     },
-                    use_container_width=True,
+                    width="stretch",
                 )
 
 # ── Birthday Easter Egg ──────────────────────────────────────────────────────
