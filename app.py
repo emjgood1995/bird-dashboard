@@ -959,9 +959,6 @@ def load_species_catalog(
 
 
 # ---- Reviewing recordings ----
-CLIP_NAME_RE = re.compile(
-    r"^(?P<species>.+)-(?P<conf>\d+)-(?P<date>\d{4}-\d{2}-\d{2})-birdnet-(?P<time>\d{2}_\d{2}_\d{2})\.mp3$"
-)
 # ---- Spectrograms (drawn from the audio, so nothing extra is stored) ----
 SPEC_MAX_KHZ = 12          # bird song sits well below this
 SPEC_MAX_SECONDS = 12      # reference recordings can run for minutes; show the start
@@ -1023,14 +1020,14 @@ def reference_spectrogram(url):
 
 
 def show_spectrogram(spec, key):
-    """Small spectrogram chart; same frequency scale everywhere so they can be compared."""
+    """Small spectrogram chart; same time and frequency scales everywhere so they can be compared."""
     times, khz, db = spec
     fig = go.Figure(go.Heatmap(
         x=times, y=khz, z=db, colorscale=SPEC_SCALE, showscale=False,
         hovertemplate="%{x:.1f} s · %{y:.1f} kHz<extra></extra>",
     ))
     fig.update_layout(height=210, margin=dict(l=40, r=8, t=6, b=30),
-                      xaxis=dict(title="seconds", ticksuffix=""),
+                      xaxis=dict(title="seconds", ticksuffix="", range=[0, SPEC_MAX_SECONDS]),
                       yaxis=dict(title="kHz", range=[0, SPEC_MAX_KHZ]))
     st.plotly_chart(style_fig(fig), width="stretch", key=key, config={"displayModeBar": False})
 
@@ -1377,46 +1374,6 @@ def species_band_counts(db_path, db_mtime_ns, db_size, com_name):
     bands = np.clip(((conf * 100).round().astype(int) - 70) // 5, 0, 5)
     return [int((bands == b).sum()) for b in range(6)]
 
-
-def stored_clips_table():
-    """Every recording stored in R2, with species, date, time and confidence."""
-    names = clip_species_names(*database_cache_signature(DB_PATH))
-    rows = []
-    for key in available_clip_keys():
-        m = CLIP_NAME_RE.match(key.rsplit("/", 1)[-1])
-        if not m or m["species"] not in names:
-            continue
-        com, sci = names[m["species"]]
-        rows.append({"key": key, "Com_Name": com, "Sci_Name": sci, "Date": m["date"],
-                     "Time": m["time"].replace("_", ":"), "Confidence": int(m["conf"]) / 100})
-    return pd.DataFrame(rows, columns=["key", "Com_Name", "Sci_Name", "Date", "Time", "Confidence"])
-
-
-@st.cache_data(max_entries=2, show_spinner=False)
-def recent_arrival_species(db_path, db_mtime_ns, db_size, fortnight=14, before=30):
-    """Species heard in the last fortnight but not in the `before` days preceding it.
-
-    Same rule as Garden News' "Comings and goings". Returns {Com_Name: "First ever" | "Returning"}.
-    """
-    with sqlite_connection(db_path) as conn:
-        last = conn.execute("SELECT MAX(Date) FROM detections").fetchone()[0]
-        if not last:
-            return {}
-        end = datetime.date.fromisoformat(last)
-        start = end - datetime.timedelta(days=fortnight - 1)
-        prior = start - datetime.timedelta(days=before)
-        rows = conn.execute(
-            """
-            SELECT Com_Name,
-                   EXISTS(SELECT 1 FROM detections d2 WHERE d2.Com_Name = d.Com_Name AND d2.Date < ?) AS seen_before
-            FROM detections d
-            WHERE Date >= ?
-            GROUP BY Com_Name
-            HAVING Com_Name NOT IN (SELECT DISTINCT Com_Name FROM detections WHERE Date >= ? AND Date < ?)
-            """,
-            (str(start), str(start), str(prior), str(start)),
-        ).fetchall()
-    return {com: ("Returning" if seen else "First ever") for com, seen in rows}
 
 @st.cache_data(max_entries=64)
 def detection_bounds(db_path, db_mtime_ns, db_size, min_conf=None, species=(), sci_names=None):
@@ -3490,7 +3447,7 @@ with st.sidebar.expander(
             "How sure BirdNET was of each identification. It starts at the lowest "
             "confidence the recorder saves, so nothing is hidden by default. Raising it "
             "hides less certain detections but also a lot of genuine ones. To check a doubtful "
-            "species, listen to it on Data Quality → Review recordings."
+            "species, calibrate it on Data Quality → 🎯 Calibrate."
         ),
     )
     DETECTION_FILTERS = {
@@ -4703,111 +4660,13 @@ elif page == "Data Quality":
          "Species not yet given a diet category. Classify them under Edit species."),
     ])
     dq_view = page_tabs("dataquality", {
-        "Review recordings": ("🎧", "Compare doubtful recordings with reference songs"),
         "Calibrate": ("🎯", "Measure each species' accuracy by listening to a random sample"),
         "Accuracy": ("📊", "Measured accuracy and rules per species"),
         "Checks": ("🔍", "Confidence charts and likely misidentifications"),
         "Edit species": ("✏️", "Set UK status and diet for species"),
     })
 
-    if dq_view == "Review recordings":
-        if not available_clip_keys():
-            st.info("No recordings are stored yet. They're uploaded from the Pi each night.")
-        else:
-            st.caption(
-                "Listen to each doubtful garden recording next to a reference recording of the species "
-                "BirdNET named, to judge for yourself whether it was really that bird."
-            )
-
-            rv_clips = stored_clips_table()
-            arrivals = recent_arrival_species(*db_signature)
-            status_by_com = species_catalog.drop_duplicates("Com_Name").set_index("Com_Name")["UK_Status"].astype(str)
-            flagged = set(status_by_com[status_by_com == "Review Recording"].index)
-
-            f1, f2 = st.columns([1, 1.6])
-            rv_threshold = f1.slider("Low confidence means below", 0.70, 0.95, 0.80, 0.01, key="rv_threshold")
-            reason_options = ["New arrivals", "Low confidence", "No UK status yet"]
-            rv_reasons = f2.multiselect("Include", reason_options, default=reason_options, key="rv_reasons")
-
-            def reasons_for(row):
-                found = []
-                if row.Com_Name in arrivals and "New arrivals" in rv_reasons:
-                    found.append(f"🆕 New arrival ({arrivals[row.Com_Name].lower()})")
-                if row.Com_Name in flagged and "No UK status yet" in rv_reasons:
-                    found.append("🚩 No UK status yet")
-                if row.Confidence < rv_threshold and "Low confidence" in rv_reasons:
-                    found.append("📉 Low confidence")
-                return found
-
-            queue = rv_clips.copy()
-            queue["reasons"] = [reasons_for(r) for r in queue.itertuples()]
-            queue = queue[queue["reasons"].str.len() > 0]
-            queue["priority"] = queue["reasons"].map(
-                lambda rs: 0 if any(r.startswith("🆕") for r in rs) else 1 if any(r.startswith("🚩") for r in rs) else 2)
-            queue = queue.sort_values(["priority", "Confidence", "Date"], ascending=[True, True, False])
-            # A few recordings per species is enough to judge it, and stops common birds swamping the queue.
-            queue = queue.groupby("Com_Name", sort=False).head(3)
-            shown = queue
-
-            s1, s2 = st.columns(2)
-            s1.metric("Recordings to compare", f"{len(shown):,}",
-                      help="At most 3 recordings per species, least confident first.")
-            s2.metric("Species", f"{shown['Com_Name'].nunique():,}")
-
-            if shown.empty:
-                st.success("No doubtful recordings match these settings.")
-            else:
-                page_size = 5
-                n_pages = (len(shown) - 1) // page_size + 1
-                page_no = min(st.session_state.get("rv_page", 0), n_pages - 1)
-                for item in shown.iloc[page_no * page_size:(page_no + 1) * page_size].itertuples():
-                    with st.container(border=True):
-                        when = pd.to_datetime(item.Date)
-                        st.markdown(
-                            f"**{item.Com_Name}** · *{item.Sci_Name}*  \n"
-                            f"{when:%a %d %b %Y} at {item.Time[:5]} · {item.Confidence:.0%} confident · "
-                            + " · ".join(item.reasons)
-                        )
-                        g_col, r_col, p_col = st.columns([1, 1, 0.45], gap="medium")
-                        with g_col:
-                            st.caption("🏡 Your garden")
-                            st.audio(clip_url(item.key), format="audio/mpeg")
-                            try:
-                                show_spectrogram(clip_spectrogram(item.key), key=f"spec_g_{item.key}")
-                            except Exception:
-                                st.caption("Couldn't draw a spectrogram for this recording.")
-                        with r_col:
-                            st.caption(f"📚 Reference {item.Com_Name}")
-                            ref = fetch_bird_audio(item.Sci_Name)
-                            if ref and ref["file"]:
-                                st.audio(ref["file"], format=ref["format"])
-                                ref_spec = reference_spectrogram(ref["file"])
-                                if ref_spec is not None:
-                                    show_spectrogram(ref_spec, key=f"spec_r_{item.key}")
-                                    st.caption(f"First {SPEC_MAX_SECONDS} seconds shown · "
-                                               f"[Wikimedia Commons]({ref['page']})")
-                                else:
-                                    st.caption(f"Spectrogram unavailable right now · "
-                                               f"[Wikimedia Commons]({ref['page']})")
-                            else:
-                                st.caption("No reference recording found on Wikimedia Commons.")
-                        with p_col:
-                            wiki = fetch_wiki_summary(item.Sci_Name) or fetch_wiki_summary(item.Com_Name)
-                            if wiki and wiki.get("thumbnail_url"):
-                                st.image(wiki["thumbnail_url"], width="stretch")
-
-                if n_pages > 1:
-                    p1, p2, p3 = st.columns([1, 2, 1])
-                    if p1.button("‹ Previous", disabled=page_no == 0, key="rv_prev", width="stretch"):
-                        st.session_state["rv_page"] = page_no - 1
-                        st.rerun()
-                    p2.markdown(f"<div style='text-align:center;padding-top:6px'>Page {page_no + 1} of {n_pages}</div>",
-                                unsafe_allow_html=True)
-                    if p3.button("Next ›", disabled=page_no >= n_pages - 1, key="rv_next", width="stretch"):
-                        st.session_state["rv_page"] = page_no + 1
-                        st.rerun()
-
-    elif dq_view == "Calibrate":
+    if dq_view == "Calibrate":
         cal, cal_bands = calibration_sample()
         if cal.empty:
             st.info("No calibration clips yet. The Pi adds a random sample each night after 03:45.")
@@ -5311,10 +5170,6 @@ elif page == "Species":
             with img_col:
                 if wiki and wiki["thumbnail_url"]:
                     st.image(wiki["thumbnail_url"], width="stretch")
-                bird_audio = fetch_bird_audio(se_sci)
-                if bird_audio and bird_audio["file"]:
-                    st.audio(bird_audio["file"], format=bird_audio["format"])
-                    st.caption(f"Recording: [Wikimedia Commons]({bird_audio['page']})")
             with text_col:
                 st.markdown(f"### {se_com}")
                 st.markdown(f"*{se_sci}*")
@@ -5337,16 +5192,46 @@ elif page == "Species":
             f5.metric("Longest streak", f"{longest_streak(sp_df['date'])} days",
                       help="Most consecutive days it was recorded.")
 
-            if available_clip_keys():
-                st.subheader("🔊 Recordings from your garden")
-                se_clips = find_clips(se_com)
-                if se_clips.empty:
+            # ── Garden recording beside the reference, as on the Calibrate tab ──
+            st.subheader(f"🔊 How the {se_com} sounds")
+            bird_audio = fetch_bird_audio(se_sci)
+            se_clips = find_clips(se_com) if available_clip_keys() else pd.DataFrame()
+            clip_key = None
+            if not se_clips.empty:
+                # Picker sits above the pair so both players and spectrograms line up.
+                choices = pick_clips(se_clips, best=5, latest=5).reset_index(drop=True)
+                labels = [f"{r.why} · {pd.to_datetime(r.Date):%a %d %b %Y} {str(r.Time)[:5]} · "
+                          f"{r.Confidence:.0%} confident" for r in choices.itertuples()]
+                pick_col, _ = st.columns(2, gap="medium")
+                with pick_col:
+                    chosen_clip = st.selectbox(
+                        "Garden recording", labels, key=f"se_clip_{se_com}",
+                        help=f"{len(se_clips):,} recording{'s' if len(se_clips) != 1 else ''} of the "
+                             f"{se_com} stored; choose from the most confident and the most recent.",
+                    )
+                clip_key = choices.loc[labels.index(chosen_clip), "key"]
+            g_col, r_col = st.columns(2, gap="medium")
+            with g_col:
+                st.caption("🏡 Your garden")
+                if clip_key is None:
                     st.caption(f"No recordings of the {se_com} are stored yet.")
                 else:
-                    show_clips(pick_clips(se_clips))
-                    n_clips = len(se_clips)
-                    st.caption(f"{n_clips:,} recording{'s' if n_clips != 1 else ''} stored."
-                               + (" Showing the most confident and the most recent." if n_clips > 3 else ""))
+                    st.audio(clip_url(clip_key), format="audio/mpeg")
+                    try:
+                        show_spectrogram(clip_spectrogram(clip_key), key=f"spec_se_{clip_key}")
+                    except Exception:
+                        st.caption("Couldn't draw a spectrogram for this recording.")
+            with r_col:
+                st.caption(f"📚 Reference {se_com}")
+                if bird_audio and bird_audio["file"]:
+                    st.audio(bird_audio["file"], format=bird_audio["format"])
+                    ref_spec = reference_spectrogram(bird_audio["file"])
+                    if ref_spec is not None:
+                        show_spectrogram(ref_spec, key=f"spec_se_ref_{se_sci}")
+                    st.caption(f"[Wikimedia Commons]({bird_audio['page']})"
+                               + (f" · first {SPEC_MAX_SECONDS} seconds shown" if ref_spec is not None else ""))
+                else:
+                    st.caption("No reference recording found on Wikimedia Commons.")
 
             st.subheader(f"When the {se_com} is about")
             c_day, c_season = st.columns(2, gap="large")
