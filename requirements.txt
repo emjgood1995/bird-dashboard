@@ -13,3 +13,4 @@ requests==2.34.2
 scipy==1.18.1
 scikit-learn==1.9.1
 boto3==1.44.16
+soundfile==0.14.0

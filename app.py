@@ -953,6 +953,79 @@ def load_species_catalog(
 CLIP_NAME_RE = re.compile(
     r"^(?P<species>.+)-(?P<conf>\d+)-(?P<date>\d{4}-\d{2}-\d{2})-birdnet-(?P<time>\d{2}_\d{2}_\d{2})\.mp3$"
 )
+# ---- Spectrograms (drawn from the audio, so nothing extra is stored) ----
+SPEC_MAX_KHZ = 12          # bird song sits well below this
+SPEC_MAX_SECONDS = 12      # reference recordings can run for minutes; show the start
+SPEC_MAX_BYTES = 8_000_000
+SPEC_SCALE = [[0.0, "#ffffff"], [0.35, "#dfe9cf"], [0.6, "#7aaa6a"], [0.8, "#2d5233"], [1.0, "#0f1f0e"]]
+WIKI_HEADERS = {"User-Agent": "GardenBirdDashboard/1.0 (https://github.com/emjgood1995/bird-dashboard)"}
+
+
+def spectrogram_from_audio(raw):
+    """Decode MP3/OGG/WAV bytes into a compact spectrogram: (seconds, kHz, dB grid)."""
+    import io
+    import soundfile as sf
+    from scipy import signal
+
+    audio, sr = sf.read(io.BytesIO(raw), dtype="float32", always_2d=True)
+    audio = audio.mean(axis=1)[: int(sr * SPEC_MAX_SECONDS)]
+    freqs, times, power = signal.spectrogram(audio, fs=sr, nperseg=1024, noverlap=768)
+    keep = freqs <= SPEC_MAX_KHZ * 1000
+    db = 10 * np.log10(power[keep] + 1e-12)
+    # Treat everything below the recording's typical background level as silence,
+    # so calls stand out against the noise instead of a uniformly speckled picture.
+    floor = max(np.percentile(db, 60), db.max() - 60)
+    db = np.clip(db, floor, db.max())
+    step = max(1, db.shape[1] // 400)              # at most ~400 time columns to send to the browser
+    return times[::step], freqs[keep] / 1000, db[:, ::step].astype("float32")
+
+
+@st.cache_data(ttl=7 * 86400, max_entries=300, show_spinner=False)
+def clip_spectrogram(key):
+    cfg = r2_settings()
+    raw = r2_client_from_settings(cfg).get_object(Bucket=cfg["bucket"], Key=key)["Body"].read()
+    return spectrogram_from_audio(raw)
+
+
+@st.cache_data(ttl=86400, max_entries=200, show_spinner=False)
+def _reference_spectrogram(url):
+    resp = requests.get(url, headers=WIKI_HEADERS, timeout=(3, 10), stream=True)
+    resp.raise_for_status()
+    raw = resp.raw.read(SPEC_MAX_BYTES + 1, decode_content=True)
+    if len(raw) > SPEC_MAX_BYTES:
+        raise ValueError("reference recording too large")
+    return spectrogram_from_audio(raw)
+
+
+def reference_spectrogram(url):
+    """Spectrogram of a Wikimedia reference, or None if it can't be fetched or decoded.
+
+    Failures aren't cached by st.cache_data, so remember them for this visitor's
+    session instead, to avoid retrying Wikimedia on every rerun while it throttles us.
+    """
+    failed = st.session_state.setdefault("_ref_spec_failed", set())
+    if url in failed:
+        return None
+    try:
+        return _reference_spectrogram(url)
+    except Exception:
+        failed.add(url)
+        return None
+
+
+def show_spectrogram(spec, key):
+    """Small spectrogram chart; same frequency scale everywhere so they can be compared."""
+    times, khz, db = spec
+    fig = go.Figure(go.Heatmap(
+        x=times, y=khz, z=db, colorscale=SPEC_SCALE, showscale=False,
+        hovertemplate="%{x:.1f} s · %{y:.1f} kHz<extra></extra>",
+    ))
+    fig.update_layout(height=210, margin=dict(l=40, r=8, t=6, b=30),
+                      xaxis=dict(title="seconds", ticksuffix=""),
+                      yaxis=dict(title="kHz", range=[0, SPEC_MAX_KHZ]))
+    st.plotly_chart(style_fig(fig), width="stretch", key=key, config={"displayModeBar": False})
+
+
 @st.cache_data(max_entries=2, show_spinner=False)
 def clip_species_names(db_path, db_mtime_ns, db_size):
     """Map clip-file species prefixes (e.g. 'Cettis_Warbler') to (Com_Name, Sci_Name)."""
@@ -4251,12 +4324,23 @@ elif page == "Data Quality":
                         with g_col:
                             st.caption("🏡 Your garden")
                             st.audio(clip_url(item.key), format="audio/mpeg")
+                            try:
+                                show_spectrogram(clip_spectrogram(item.key), key=f"spec_g_{item.key}")
+                            except Exception:
+                                st.caption("Couldn't draw a spectrogram for this recording.")
                         with r_col:
                             st.caption(f"📚 Reference {item.Com_Name}")
                             ref = fetch_bird_audio(item.Sci_Name)
                             if ref and ref["file"]:
                                 st.audio(ref["file"], format=ref["format"])
-                                st.caption(f"[Wikimedia Commons]({ref['page']})")
+                                ref_spec = reference_spectrogram(ref["file"])
+                                if ref_spec is not None:
+                                    show_spectrogram(ref_spec, key=f"spec_r_{item.key}")
+                                    st.caption(f"First {SPEC_MAX_SECONDS} seconds shown · "
+                                               f"[Wikimedia Commons]({ref['page']})")
+                                else:
+                                    st.caption(f"Spectrogram unavailable right now · "
+                                               f"[Wikimedia Commons]({ref['page']})")
                             else:
                                 st.caption("No reference recording found on Wikimedia Commons.")
                         with p_col:
