@@ -1,4 +1,6 @@
 import json
+import math
+import random
 import sqlite3
 import base64
 import datetime
@@ -1046,6 +1048,101 @@ def clip_species_names(db_path, db_mtime_ns, db_size):
         if m:
             names[m.group(1)] = (com, sci)
     return names
+
+
+# ---- Calibration (Singer et al. 2024 style) ----
+# The Pi keeps a random sample of clips per species and confidence band in calib/
+# (scripts/upload_clips_to_r2.py, step 4). Listening to them blind gives each
+# species' true-positive rate (precision) without assuming anything about it.
+CALIB_ANSWERS = {"yes": "✅ Yes, it's this species", "no": "❌ No, it isn't", "unsure": "🤷 Can't tell"}
+
+
+def calib_prefix(cfg):
+    return str(cfg.get("calib_prefix", "calib")).strip("/")
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _fetch_r2_json(account_id, access_key_id, secret_access_key, bucket, key):
+    obj = r2_client(account_id, access_key_id, secret_access_key).get_object(Bucket=bucket, Key=key)
+    return json.loads(obj["Body"].read())
+
+
+def load_r2_json(key, default):
+    """A JSON file from R2, or `default` if it's missing (failures aren't cached, so it's retried)."""
+    cfg = r2_settings()
+    if cfg is None:
+        return default
+    try:
+        return _fetch_r2_json(cfg["account_id"], cfg["access_key_id"], cfg["secret_access_key"],
+                              cfg["bucket"], key)
+    except Exception:
+        return default
+
+
+def calibration_sample():
+    """The random calibration sample as a table: key, species, date, confidence, band."""
+    cfg = r2_settings()
+    if cfg is None:
+        return pd.DataFrame(), []
+    manifest = load_r2_json(f"{calib_prefix(cfg)}/manifest.json", {})
+    clips = manifest.get("clips", {})
+    if not clips:
+        return pd.DataFrame(), manifest.get("bands", [])
+    names = clip_species_names(*database_cache_signature(DB_PATH))
+    rows = []
+    for key, (date, species, conf, band) in clips.items():
+        com, sci = names.get(species, (species.replace("_", " "), species.replace("_", " ")))
+        rows.append({"key": key, "Com_Name": com, "Sci_Name": sci, "Date": date,
+                     "Confidence": conf / 100, "band": int(band)})
+    return pd.DataFrame(rows), manifest.get("bands", [])
+
+
+def calibration_answers():
+    cfg = r2_settings()
+    if cfg is None:
+        return {}
+    return dict(load_r2_json(f"{calib_prefix(cfg)}/answers.json", {}))
+
+
+def save_calibration_answer(clip_key, answer):
+    """Record (or with answer=None, undo) a blind answer. Stored in R2, so the app doesn't redeploy."""
+    cfg = r2_settings()
+    key = f"{calib_prefix(cfg)}/answers.json"
+    _fetch_r2_json.clear()
+    answers = calibration_answers()
+    if answer is None:
+        answers.pop(clip_key, None)
+    else:
+        answers[clip_key] = {"answer": answer, "at": datetime.datetime.now().isoformat(timespec="seconds")}
+    try:
+        r2_client_from_settings(cfg).put_object(Bucket=cfg["bucket"], Key=key,
+                                                Body=json.dumps(answers, indent=1).encode(),
+                                                ContentType="application/json")
+        st.session_state["calib_last"] = clip_key if answer is not None else None
+        st.session_state.pop("calib_error", None)
+    except Exception as exc:
+        st.session_state["calib_error"] = f"Couldn't save that answer: {exc}"
+    _fetch_r2_json.clear()
+
+
+def wilson_interval(successes, n, z=1.96):
+    """95% Wilson score interval for a proportion (behaves sensibly for small samples)."""
+    if n == 0:
+        return (float("nan"), float("nan"))
+    p = successes / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+@st.cache_data(max_entries=64, show_spinner=False)
+def species_band_counts(db_path, db_mtime_ns, db_size, com_name):
+    """How many of a species' detections fall in each calibration band (0.70–0.75 … 0.95–1.00)."""
+    with sqlite_connection(db_path) as conn:
+        conf = pd.read_sql_query("SELECT Confidence FROM detections WHERE Com_Name = ?", conn,
+                                 params=(com_name,))["Confidence"]
+    bands = np.clip(((conf * 100).round().astype(int) - 70) // 5, 0, 5)
+    return [int((bands == b).sum()) for b in range(6)]
 
 
 def stored_clips_table():
@@ -4347,6 +4444,7 @@ elif page == "Data Quality":
     ])
     dq_view = page_tabs("dataquality", {
         "Review recordings": ("🎧", "Compare doubtful recordings with reference songs"),
+        "Calibrate": ("🎯", "Measure each species' accuracy by listening to a random sample"),
         "Checks": ("🔍", "Confidence charts and likely misidentifications"),
         "Edit species": ("✏️", "Set UK status and diet for species"),
     })
@@ -4447,6 +4545,122 @@ elif page == "Data Quality":
                     if p3.button("Next ›", disabled=page_no >= n_pages - 1, key="rv_next", width="stretch"):
                         st.session_state["rv_page"] = page_no + 1
                         st.rerun()
+
+    elif dq_view == "Calibrate":
+        cal, cal_bands = calibration_sample()
+        if cal.empty:
+            st.info("No calibration clips yet. The Pi adds a random sample each night after 03:45.")
+        else:
+            st.caption(
+                "A random sample of each species' detections, spread across BirdNET's confidence range. "
+                "Listen and say whether it really is the species named: the score, date and time are hidden "
+                "so they can't sway you. A few minutes per species gives a measured accuracy for that species "
+                "(the method of Singer et al. 2024), used to filter the dashboard later."
+            )
+            if st.session_state.get("calib_error"):
+                st.warning(st.session_state["calib_error"])
+            cal_answers = calibration_answers()
+            cal["answer"] = cal["key"].map(lambda k: cal_answers.get(k, {}).get("answer"))
+            target = 25 * max(len(cal_bands), 1)
+
+            progress = (
+                cal.groupby("Com_Name")
+                .agg(sampled=("key", "size"), answered=("answer", lambda a: int(a.notna().sum())))
+                .sort_values(["sampled", "answered"], ascending=False)
+            )
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Clips in the sample", f"{len(cal):,}", help="Grows each night until every species has 25 per band.")
+            c2.metric("Answered", f"{int(cal['answer'].notna().sum()):,}")
+            c3.metric("Species sampled", f"{len(progress):,}")
+
+            cal_species = st.selectbox(
+                "Species", list(progress.index), key="calib_species",
+                format_func=lambda sp: (f"{sp}: {progress.loc[sp, 'answered']} of "
+                                        f"{progress.loc[sp, 'sampled']} answered"),
+                help="Species with the most clips are listed first. Each can hold up to "
+                     f"{target} clips once the sample is complete.",
+            )
+            sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
+            order = sorted(sp_cal.index)
+            random.Random(cal_species).shuffle(order)  # stable shuffle: same order on every visit
+            todo = [k for k in order if pd.isna(sp_cal.loc[k, "answer"])]
+            n_done = len(sp_cal) - len(todo)
+            st.progress(n_done / len(sp_cal), text=f"{n_done} of {len(sp_cal)} clips answered for {cal_species}")
+
+            if todo:
+                key = todo[0]
+                sci = sp_cal.loc[key, "Sci_Name"]
+                with st.container(border=True):
+                    st.markdown(f"**Clip {n_done + 1} of {len(sp_cal)}.** Is this a **{cal_species}**?")
+                    g_col, r_col = st.columns(2, gap="medium")
+                    with g_col:
+                        st.caption("🏡 Your garden")
+                        st.audio(clip_url(key), format="audio/mpeg")
+                        try:
+                            show_spectrogram(clip_spectrogram(key), key=f"spec_cal_{key}")
+                        except Exception:
+                            st.caption("Couldn't draw a spectrogram for this recording.")
+                    with r_col:
+                        st.caption(f"📚 Reference {cal_species}")
+                        ref = fetch_bird_audio(sci)
+                        if ref and ref["file"]:
+                            st.audio(ref["file"], format=ref["format"])
+                            ref_spec = reference_spectrogram(ref["file"])
+                            if ref_spec is not None:
+                                show_spectrogram(ref_spec, key=f"spec_cal_ref_{key}")
+                            st.caption(f"[Wikimedia Commons]({ref['page']})")
+                        else:
+                            st.caption("No reference recording found on Wikimedia Commons.")
+                    b_cols = st.columns(3)
+                    for b_col, (answer, label) in zip(b_cols, CALIB_ANSWERS.items()):
+                        b_col.button(label, key=f"calib_{answer}_{key}", width="stretch",
+                                     on_click=save_calibration_answer, args=(key, answer))
+            else:
+                st.success(f"Every {cal_species} clip sampled so far is answered. More arrive each night "
+                           f"until each confidence band has 25.")
+
+            last = st.session_state.get("calib_last")
+            if last and last in sp_cal.index:
+                st.button("↩️ Undo last answer", key="calib_undo",
+                          on_click=save_calibration_answer, args=(last, None))
+
+            # ── Results so far ──
+            answered = sp_cal[sp_cal["answer"].notna()]
+            with st.expander(f"Results so far for {cal_species} ({len(answered)} answered)", expanded=False):
+                if answered.empty:
+                    st.caption("Answer some clips to see results.")
+                else:
+                    band_totals = species_band_counts(*db_signature, cal_species)
+                    rows, weighted, weight_sum = [], 0.0, 0
+                    for b, label in enumerate(cal_bands):
+                        in_band = answered[answered["band"] == b]
+                        yes = int((in_band["answer"] == "yes").sum())
+                        n = len(in_band)
+                        low, high = wilson_interval(yes, n)
+                        rows.append({
+                            "Confidence": label, "Answered": n, "Yes": yes,
+                            "No": int((in_band["answer"] == "no").sum()),
+                            "Can't tell": int((in_band["answer"] == "unsure").sum()),
+                            "Correct": (yes / n) if n else None,
+                            "95% range": f"{low:.0%}–{high:.0%}" if n else "",
+                            "Detections in band": band_totals[b] if b < len(band_totals) else 0,
+                        })
+                        if n and b < len(band_totals):
+                            weighted += band_totals[b] * yes / n
+                            weight_sum += band_totals[b]
+                    st.dataframe(
+                        pd.DataFrame(rows), hide_index=True, width="stretch",
+                        column_config={"Correct": st.column_config.ProgressColumn(
+                            "Correct", format="percent", min_value=0, max_value=1)},
+                    )
+                    if weight_sum:
+                        st.metric("Estimated share of all its detections that are correct",
+                                  f"{weighted / weight_sum:.0%}",
+                                  help="Each band's result weighted by how many detections fall in that band, "
+                                       "covering only bands with answers. The sample deliberately takes equal "
+                                       "numbers per band, so an unweighted average would mislead.")
+                    st.caption("'Can't tell' counts as not confirmed, as in Singer et al. (2024). "
+                               "Ranges are 95% Wilson intervals; they narrow as more clips are answered.")
 
     elif dq_view == "Checks":
 
