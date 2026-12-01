@@ -755,6 +755,7 @@ def resolve_database_path():
 DB_PATH = resolve_database_path()
 STATUS_PATH = APP_DIR / "UK_Birds_Generalized_Status.xlsx"
 DIET_PATH = APP_DIR / "species_diet.json"
+METHODS_PATH = APP_DIR / "methods.md"
 
 
 # ---- Detection recordings (clips uploaded to R2 by scripts/upload_clips_to_r2.py) ----
@@ -4700,6 +4701,7 @@ elif page == "Data Quality":
         "Accuracy": ("📊", "Measured accuracy and rules per species"),
         "Checks": ("🔍", "Confidence charts and likely misidentifications"),
         "Edit species": ("✏️", "Set UK status and diet for species"),
+        "Methods": ("📖", "How every figure is worked out, with sources"),
     })
 
     if dq_view == "Calibrate":
@@ -5103,6 +5105,18 @@ elif page == "Data Quality":
             )
             fig.update_layout(xaxis=dict(dtick=1))
             st.plotly_chart(style_fig(fig), width="stretch")
+
+    elif dq_view == "Methods":
+        try:
+            methods_text = METHODS_PATH.read_text(encoding="utf-8")
+        except OSError:
+            st.warning("The methods write-up (methods.md) is missing.")
+        else:
+            # Figures that are settings in the code are filled in, so the text can't drift from them.
+            st.markdown(methods_text.format(
+                target_pct=f"{CALIB_TARGET:.0%}", min_answered=CALIB_MIN_ANSWERED,
+                min_bands=CALIB_MIN_BANDS, min_support=CALIB_MIN_SUPPORT,
+            ))
 
     else:
         # ── Give new species a UK status ──

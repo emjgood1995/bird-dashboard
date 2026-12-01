@@ -1,0 +1,147 @@
+How every figure on this dashboard is produced, and where each method comes from. Sources are cited as (Author year) and listed in full at the end.
+
+### 1. Recording and identification
+
+A Raspberry Pi running **BirdNET-Pi** records the garden continuously and passes the audio to **BirdNET** (Kahl et al. 2021), a deep neural network that names the species it hears in short segments of sound and gives each identification a score between 0 and 1. Detections above the recorder's own minimum score are saved to a database, together with a short audio clip.
+
+**What the score means.** BirdNET's score looks like a probability but isn't one: it is a unitless value that usually rises with accuracy, by a different amount for each species (Wood & Kahl 2024). A score of 0.8 can be very reliable for one bird and unreliable for another. This is why the dashboard measures accuracy per species instead of trusting one fixed cut-off (section 3).
+
+**How the data reach the dashboard.** Each night the Pi uploads a compressed copy of the database at 03:30, and a selection of clips at 03:45, to cloud storage (Cloudflare R2). The dashboard reads from there. Clips are thinned to stay within the free storage allowance: up to 5 per species per day are kept for 6 months, plus the 2 least confident per species per day for 30 days, the 3 best ever per species, and every clip of species with fewer than 200 detections. A separate random sample is kept indefinitely for calibration (section 3).
+
+### 2. Which detections are shown
+
+The sidebar's **Detections to show** setting has three options:
+
+- **Verified (default).** Species that have been calibrated (section 3) use their own measured rule. All other species have their *one-off detections* hidden.
+- **Hide one-off detections.** On any day a species was detected only once, that detection is hidden.
+- **Everything.** No filtering.
+
+**The one-off rule.** A bird close enough to be recorded almost always calls more than once. At this site, species that were certainly present had a lone detection on only 3.3% of their days, so a single detection on its own is weak evidence. The rule is counted over everything the recorder saved, so moving the confidence slider doesn't change which detections count as one-offs. It judges evidence only: no detection is hidden because of the time of day, the season or how rare a species is.
+
+The **Minimum confidence** slider then removes anything scoring below the value chosen.
+
+### 3. Calibration: measuring accuracy per species
+
+This follows the approach of Singer et al. (2024), who showed that species-specific rules, using both the score and the pattern of nearby detections, reach high precision for far more species than one universal threshold.
+
+**Sampling.** Each night the Pi takes a random sample of the previous day's detections, stratified by species and by six score bands of width 0.05 starting at 0.70. It takes at most 2 clips per species, per band, per day, until each band holds 25. Spreading the sample over the whole score range, and over many days, means the answers describe all of a species' detections rather than only the confident ones or one morning.
+
+**Blind listening.** On 🎯 Calibrate each clip is played next to a reference recording, with its score, date, time and that day's activity hidden, so they can't influence the answer. Each clip is answered *Yes*, *No* or *Can't tell*. *Can't tell* counts as not confirmed, as in Singer et al. (2024).
+
+**Weighting.** The sample deliberately takes equal numbers from each band, but real detections are not spread evenly (most score highly). Each answer is therefore weighted by the number of detections in its band divided by the number answered in that band. This is inverse-probability weighting, so the results describe the full set of detections rather than the sample.
+
+**Evidence for each detection.** Following Singer et al. (2024), each detection is described by its own score and, for windows of ±9 seconds, 1 minute, 10 minutes, 1 hour and 24 hours around it:
+- how many other detections of the same species there were;
+- how many of those scored at least 0.80, 0.90 and 0.95;
+- their average score.
+
+**Choosing a rule.** Singer et al. (2024) fitted conditional inference trees. This dashboard uses a simpler, fully transparent equivalent: it tries every rule of up to two conditions, each drawn from a grid of cut-offs on the evidence above (for example "score ≥ 0.85 and at least 2 other detections within 1 hour"), using the following criteria:
+- **Accuracy:** a rule must be at least **{target_pct}** correct (weighted precision).
+- **Support:** at least {min_support} answered clips must pass the rule, so it can't succeed on a lucky few.
+- **Selection:** of the rules that qualify, the one that keeps the most of the species' detections is chosen.
+- **Keep everything:** if the species is already at least {target_pct} correct with no filtering, every detection is kept.
+
+**When a species is judged.** A species needs at least {min_answered} answers spread across at least {min_bands} score bands. Until then it is *pending* and the one-off rule applies. If no rule reaches the target, the species is *unreliable*: its detections are still shown, with a warning badge.
+
+**Uncertainty.** Each proportion is reported with a 95% **Wilson score interval** (Wilson 1927), which behaves well for small samples and proportions near 0 or 1. For weighted results the interval uses **Kish's effective sample size**, (Σw)² / Σw² (Kish 1965), so unequal weights don't overstate certainty.
+
+**An honest check.** A rule chosen and tested on the same answers will look better than it really is. **5-fold cross-validation** (Stone 1974) guards against this: the rule is chosen on four-fifths of the answers and tested on the remaining fifth, five times over. The resulting held-out precision is shown on 📊 Accuracy beside the in-sample figure.
+
+**What isn't measured.** Calibration measures *precision*: of the detections kept, how many are right. It does not estimate birds that were present but never detected (false negatives), so absence from the dashboard is not evidence of absence.
+
+### 4. Headlines and comparisons
+
+**Typical range.** Headlines compare the period shown with every period of the same length on record. For example, a 7-day total is compared with every 7-day window. The shaded *typical* band is the middle half of those values (25th to 75th percentile), and the line inside it is the median. Using percentiles rather than an average keeps one exceptional day from distorting what counts as typical.
+
+**Comings and goings.**
+- A *new arrival* was heard in the latest 14 days but not in the 30 days before. It is labelled *Returning* if it was ever recorded earlier, otherwise *First ever*.
+- A species has *gone quiet* if it was heard on 5 or more days in those 30 days but not at all in the latest 14.
+
+### 5. Trends
+
+**Diversity** is calculated from each species' share of the detections, p:
+- **Shannon index**, H′ = −Σ p ln p (Shannon 1948). It is more sensitive to rare species.
+- **Simpson index**, 1 − Σ p² (Simpson 1949). It is more sensitive to the commonest species.
+
+Higher values mean detections are spread more evenly across more species.
+
+**Caveat.** Detections count calls and songs, not individual birds, and loud or vocal species are over-represented. Read these indices as a measure of *what was heard*, not of the birds present.
+
+### 6. Daily rhythms
+
+**Times.** All times are UK clock time (GMT or BST). Sunrise and sunset come from Open-Meteo (section 7) and are converted to the same clock.
+
+**Dawn chorus.** For each morning a species was heard, its first detection is measured in minutes before or after that day's sunrise. The chart shows the median and the middle half (25th to 75th percentile) across mornings, so one early or late morning doesn't move a species' position much.
+
+**Night-time birds.** Species detected in full darkness, from one hour after sunset until two hours before sunrise. If sunrise times are unavailable, 23:00–03:00 is used.
+
+### 7. Weather
+
+Daily maximum and minimum temperature, total rainfall and maximum wind speed come from the **Open-Meteo** historical weather API (Zippenfenig 2023), which is based on the **ERA5** reanalysis (Hersbach et al. 2020).
+
+**How the comparisons work.**
+- Each comparison uses whole days: one day's weather against that day's birds.
+- A day counts as rainy from a chosen rainfall (1 mm by default).
+- Wind is grouped into 0–10, 10–20, 20–30 and 30+ km/h.
+- Trend lines are ordinary least-squares straight lines.
+
+These describe association, not cause: for example, a cold day can also be a short winter day.
+
+### 8. How species relate
+
+The **NMDS** map places species with similar timing near each other.
+
+**Timing profiles.** Each species' detections are counted by month (or by season) and turned into proportions, so a common and a scarce species with the same timing look alike.
+
+**Building the map.**
+- Differences between species are measured with **Bray–Curtis dissimilarity** (Bray & Curtis 1957).
+- **Non-metric multidimensional scaling** (Kruskal 1964) finds the two-dimensional layout that best keeps the *rank order* of those differences. It runs from 10 random starting points and keeps the best.
+
+**How well the map fits.** The *stress* value measures this. Following Clarke (1993):
+- below 0.05 is excellent;
+- below 0.1 is good;
+- below 0.2 is usable;
+- higher values make the layout only a rough guide.
+
+### 9. Species information, recordings and spectrograms
+
+**Descriptions** come from Wikipedia's page summaries.
+
+**Reference recordings** come from Wikimedia Commons, with a link to each file's page for its recordist and licence.
+
+**Spectrograms** are drawn from the audio itself with a short-time Fourier transform (SciPy: Virtanen et al. 2020):
+- 1,024-sample segments with 75% overlap;
+- power shown in decibels;
+- display limited to 0–12 kHz and the first 12 seconds;
+- background noise faded out below the 60th percentile, never more than 60 dB below the loudest point.
+
+Garden and reference spectrograms always share the same time and frequency scales, so they can be compared directly.
+
+**UK status and diet** come from this project's own lookup tables (`UK_Birds_Generalized_Status.xlsx` and `species_diet.json`), which can be edited on ✏️ Edit species. Species without a status are listed as *Review Recording* until one is set. Status is used for grouping and colour; it only hides species if you choose a status filter in the sidebar.
+
+### 10. Limitations
+
+- **One site.** All accuracy figures and typical ranges are specific to this garden and this microphone. They shouldn't be applied elsewhere.
+- **Detections, not birds.** One bird singing all morning produces many detections. Counts measure vocal activity, not numbers of individuals.
+- **No detection probability.** Quiet, distant or infrequently calling species are under-recorded, and calibration does not correct for this.
+- **Calibration is only as good as the answers.** Similar-sounding species can be hard to tell apart by ear, and *Can't tell* is counted as wrong. As a result, accuracy is if anything under-stated.
+
+### References
+
+- Bray, J. R. & Curtis, J. T. (1957). An ordination of the upland forest communities of southern Wisconsin. *Ecological Monographs* 27(4), 325–349. [doi:10.2307/1942268](https://doi.org/10.2307/1942268)
+- Clarke, K. R. (1993). Non-parametric multivariate analyses of changes in community structure. *Australian Journal of Ecology* 18(1), 117–143. [doi:10.1111/j.1442-9993.1993.tb00438.x](https://doi.org/10.1111/j.1442-9993.1993.tb00438.x)
+- Hersbach, H. et al. (2020). The ERA5 global reanalysis. *Quarterly Journal of the Royal Meteorological Society* 146(730), 1999–2049. [doi:10.1002/qj.3803](https://doi.org/10.1002/qj.3803)
+- Kahl, S., Wood, C. M., Eibl, M. & Klinck, H. (2021). BirdNET: a deep learning solution for avian diversity monitoring. *Ecological Informatics* 61, 101236. [doi:10.1016/j.ecoinf.2021.101236](https://doi.org/10.1016/j.ecoinf.2021.101236)
+- Kish, L. (1965). *Survey Sampling*. New York: Wiley.
+- Kruskal, J. B. (1964). Multidimensional scaling by optimizing goodness of fit to a nonmetric hypothesis. *Psychometrika* 29(1), 1–27. [doi:10.1007/BF02289565](https://doi.org/10.1007/BF02289565)
+- Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12, 2825–2830. (Used for NMDS.)
+- Shannon, C. E. (1948). A mathematical theory of communication. *Bell System Technical Journal* 27(3), 379–423. [doi:10.1002/j.1538-7305.1948.tb01338.x](https://doi.org/10.1002/j.1538-7305.1948.tb01338.x)
+- Simpson, E. H. (1949). Measurement of diversity. *Nature* 163, 688. [doi:10.1038/163688a0](https://doi.org/10.1038/163688a0)
+- Singer, D., Hagge, J., Kamp, J., Hondong, H. & Schuldt, A. (2024). Aggregated time-series features boost species-specific differentiation of true and false positives in passive acoustic monitoring of bird assemblages. *Remote Sensing in Ecology and Conservation* 10(4), 517–530. [doi:10.1002/rse2.385](https://doi.org/10.1002/rse2.385)
+- Stone, M. (1974). Cross-validatory choice and assessment of statistical predictions. *Journal of the Royal Statistical Society: Series B* 36(2), 111–133. [doi:10.1111/j.2517-6161.1974.tb00994.x](https://doi.org/10.1111/j.2517-6161.1974.tb00994.x)
+- Virtanen, P. et al. (2020). SciPy 1.0: fundamental algorithms for scientific computing in Python. *Nature Methods* 17, 261–272. [doi:10.1038/s41592-019-0686-2](https://doi.org/10.1038/s41592-019-0686-2)
+- Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference. *Journal of the American Statistical Association* 22(158), 209–212. [doi:10.1080/01621459.1927.10502953](https://doi.org/10.1080/01621459.1927.10502953)
+- Wood, C. M. & Kahl, S. (2024). Guidelines for appropriate use of BirdNET scores and other detector outputs. *Journal of Ornithology* 165(3), 777–782. [doi:10.1007/s10336-024-02144-5](https://doi.org/10.1007/s10336-024-02144-5)
+- Zippenfenig, P. (2023). Open-Meteo.com Weather API [computer software]. Zenodo. [doi:10.5281/zenodo.7970649](https://doi.org/10.5281/zenodo.7970649)
+
+**Software.** BirdNET-Pi (open-source recorder software built on BirdNET), Streamlit, pandas, NumPy, SciPy, scikit-learn and Plotly.
