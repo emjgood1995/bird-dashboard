@@ -596,7 +596,7 @@ def fetch_wiki_summary(title: str):
     url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{title}"
     headers = {"User-Agent": "GardenBirdDashboard/1.0 (https://github.com/emjgood1995/bird-dashboard)"}
     try:
-        resp = requests.get(url, headers=headers, timeout=10)
+        resp = requests.get(url, headers=headers, timeout=(3, 6))
         if resp.status_code != 200:
             return None
         data = resp.json()
@@ -621,7 +621,7 @@ def fetch_bird_audio(sci_name: str):
             "action": "query", "list": "search", "format": "json",
             "srsearch": f"{sci_name} song filetype:audio",
             "srnamespace": "6", "srlimit": "1",
-        }, headers=headers, timeout=10)
+        }, headers=headers, timeout=(3, 6))
         if resp.status_code != 200:
             return None
         results = resp.json().get("query", {}).get("search", [])
@@ -631,7 +631,7 @@ def fetch_bird_audio(sci_name: str):
                 "action": "query", "list": "search", "format": "json",
                 "srsearch": f"{sci_name} filetype:audio",
                 "srnamespace": "6", "srlimit": "1",
-            }, headers=headers, timeout=10)
+            }, headers=headers, timeout=(3, 6))
             if resp.status_code != 200:
                 return None
             results = resp.json().get("query", {}).get("search", [])
@@ -642,7 +642,7 @@ def fetch_bird_audio(sci_name: str):
         resp = requests.get(api, params={
             "action": "query", "titles": title, "format": "json",
             "prop": "imageinfo", "iiprop": "url|mime",
-        }, headers=headers, timeout=10)
+        }, headers=headers, timeout=(3, 6))
         if resp.status_code != 200:
             return None
         pages = resp.json().get("query", {}).get("pages", {})
@@ -953,55 +953,6 @@ def load_species_catalog(
 CLIP_NAME_RE = re.compile(
     r"^(?P<species>.+)-(?P<conf>\d+)-(?P<date>\d{4}-\d{2}-\d{2})-birdnet-(?P<time>\d{2}_\d{2}_\d{2})\.mp3$"
 )
-REVIEW_VERDICTS = {
-    "correct": "✅ Yes, that's it",
-    "wrong": "❌ No, it's not",
-    "unsure": "🤷 Can't tell",
-}
-
-
-def reviews_key(cfg):
-    return f"{clips_prefix(cfg)}/reviews.json"
-
-
-@st.cache_data(ttl=60, show_spinner=False)
-def _fetch_reviews(account_id, access_key_id, secret_access_key, bucket, key):
-    obj = r2_client(account_id, access_key_id, secret_access_key).get_object(Bucket=bucket, Key=key)
-    return json.loads(obj["Body"].read())
-
-
-def load_reviews():
-    """Review answers stored in R2: {clip key: {"verdict", "species", "at"}}."""
-    cfg = r2_settings()
-    if cfg is None:
-        return {}
-    try:
-        return dict(_fetch_reviews(cfg["account_id"], cfg["access_key_id"], cfg["secret_access_key"],
-                                   cfg["bucket"], reviews_key(cfg)))
-    except Exception:
-        return {}  # none saved yet (failures aren't cached, so this is retried)
-
-
-def save_review(clip_key, verdict, species):
-    """Record an answer for one recording. Stored in R2, not GitHub, so the app doesn't redeploy."""
-    cfg = r2_settings()
-    _fetch_reviews.clear()
-    reviews = load_reviews()
-    if verdict is None:
-        reviews.pop(clip_key, None)
-    else:
-        reviews[clip_key] = {"verdict": verdict, "species": species,
-                             "at": datetime.datetime.now().isoformat(timespec="seconds")}
-    try:
-        r2_client_from_settings(cfg).put_object(
-            Bucket=cfg["bucket"], Key=reviews_key(cfg),
-            Body=json.dumps(reviews, indent=1).encode(), ContentType="application/json")
-        st.session_state["review_notice"] = None
-    except Exception as exc:
-        st.session_state["review_notice"] = f"Couldn't save that answer: {exc}"
-    _fetch_reviews.clear()
-
-
 @st.cache_data(max_entries=2, show_spinner=False)
 def clip_species_names(db_path, db_mtime_ns, db_size):
     """Map clip-file species prefixes (e.g. 'Cettis_Warbler') to (Com_Name, Sci_Name)."""
@@ -1181,7 +1132,7 @@ GITHUB_REPO = "emjgood1995/bird-dashboard"
 SPECIES_STATUSES = [
     "Resident", "Summer visitor", "Winter visitor",
     "Passage migrant", "Scarce visitor", "Rare vagrant",
-    "Introduced species", "Reintroduced", "Extinct", "False Positive", "Other",
+    "Introduced species", "Reintroduced", "Extinct", "Other",
 ]
 DIET_CATEGORIES = ["Insectivore", "Granivore", "Omnivore", "Frugivore",
                    "Carnivore", "Piscivore", "Herbivore"]
@@ -3042,13 +2993,13 @@ with st.sidebar.expander(
         help=(
             "How sure BirdNET was of each identification. It starts at the lowest "
             "confidence the recorder saves, so nothing is hidden by default. Raising it "
-            "hides less certain detections but also a lot of genuine ones. To remove a "
-            "misidentified species, mark it as 'False Positive' instead."
+            "hides less certain detections but also a lot of genuine ones. To check a doubtful "
+            "species, listen to it on Data Quality → Review recordings."
         ),
     )
     exclude_review = st.checkbox(
         "Hide unconfirmed and false-positive species", value=True, key="f_exclude",
-        help="Leaves out species marked 'Review Recording' or 'False Positive' on the Data Quality page.",
+        help="Leaves out species still marked 'Review Recording', plus any marked 'False Positive' in the past.",
     )
 
 selected_status_sci_names = sci_names_for_statuses(tuple(status_list))
@@ -4232,7 +4183,7 @@ elif page == "Data Quality":
          "Species not yet given a diet category. Classify them under Edit species."),
     ])
     dq_view = page_tabs("dataquality", {
-        "Review recordings": ("🎧", "Listen and compare doubtful recordings"),
+        "Review recordings": ("🎧", "Compare doubtful recordings with reference songs"),
         "Checks": ("🔍", "Confidence charts and likely misidentifications"),
         "Edit species": ("✏️", "Set UK status and diet for species"),
     })
@@ -4242,25 +4193,20 @@ elif page == "Data Quality":
             st.info("No recordings are stored yet. They're uploaded from the Pi each night.")
         else:
             st.caption(
-                "Listen to each garden recording next to a reference recording of the species BirdNET "
-                "named, then say whether it matches. Answers are saved and reviewed recordings leave "
-                "the queue."
+                "Listen to each doubtful garden recording next to a reference recording of the species "
+                "BirdNET named, to judge for yourself whether it was really that bird."
             )
-            if st.session_state.get("review_notice"):
-                st.warning(st.session_state["review_notice"])
 
             rv_clips = stored_clips_table()
-            rv_reviews = load_reviews()
             arrivals = recent_arrival_species(*db_signature)
             status_by_com = species_catalog.drop_duplicates("Com_Name").set_index("Com_Name")["UK_Status"].astype(str)
             flagged = set(status_by_com[status_by_com == "Review Recording"].index)
             rejected_species = set(status_by_com[status_by_com == "False Positive"].index)
 
-            f1, f2, f3 = st.columns([1.2, 1.6, 1])
+            f1, f2 = st.columns([1, 1.6])
             rv_threshold = f1.slider("Low confidence means below", 0.70, 0.95, 0.80, 0.01, key="rv_threshold")
             reason_options = ["New arrivals", "Low confidence", "Flagged for review"]
             rv_reasons = f2.multiselect("Include", reason_options, default=reason_options, key="rv_reasons")
-            rv_show_done = f3.toggle("Show reviewed", value=False, key="rv_show_done")
 
             def reasons_for(row):
                 found = []
@@ -4275,24 +4221,20 @@ elif page == "Data Quality":
             queue = rv_clips[~rv_clips["Com_Name"].isin(rejected_species)].copy()
             queue["reasons"] = [reasons_for(r) for r in queue.itertuples()]
             queue = queue[queue["reasons"].str.len() > 0]
-            queue["verdict"] = queue["key"].map(lambda k: rv_reviews.get(k, {}).get("verdict"))
             queue["priority"] = queue["reasons"].map(
                 lambda rs: 0 if any(r.startswith("🆕") for r in rs) else 1 if any(r.startswith("🚩") for r in rs) else 2)
             queue = queue.sort_values(["priority", "Confidence", "Date"], ascending=[True, True, False])
             # A few recordings per species is enough to judge it, and stops common birds swamping the queue.
             queue = queue.groupby("Com_Name", sort=False).head(3)
-            todo = queue[queue["verdict"].isna()]
-            shown = queue if rv_show_done else todo
+            shown = queue
 
-            verdicts = pd.Series([v["verdict"] for v in rv_reviews.values()], dtype="object")
-            s1, s2, s3 = st.columns(3)
-            s1.metric("Waiting for review", f"{len(todo):,}",
+            s1, s2 = st.columns(2)
+            s1.metric("Recordings to compare", f"{len(shown):,}",
                       help="At most 3 recordings per species, least confident first.")
-            s2.metric("Reviewed so far", f"{len(rv_reviews):,}")
-            s3.metric("Judged wrong", f"{int((verdicts == 'wrong').sum()):,}")
+            s2.metric("Species", f"{shown['Com_Name'].nunique():,}")
 
             if shown.empty:
-                st.success("Nothing waiting for review. 🎉")
+                st.success("No doubtful recordings match these settings.")
             else:
                 page_size = 5
                 n_pages = (len(shown) - 1) // page_size + 1
@@ -4321,17 +4263,6 @@ elif page == "Data Quality":
                             wiki = fetch_wiki_summary(item.Sci_Name) or fetch_wiki_summary(item.Com_Name)
                             if wiki and wiki.get("thumbnail_url"):
                                 st.image(wiki["thumbnail_url"], width="stretch")
-                        b_cols = st.columns(4)
-                        for b_col, (verdict, label) in zip(b_cols, REVIEW_VERDICTS.items()):
-                            b_col.button(
-                                label, key=f"rv_{verdict}_{item.key}",
-                                type="primary" if item.verdict == verdict else "secondary",
-                                on_click=save_review, args=(item.key, verdict, item.Com_Name),
-                                width="stretch",
-                            )
-                        if isinstance(item.verdict, str):
-                            b_cols[3].button("↩️ Undo", key=f"rv_undo_{item.key}", width="stretch",
-                                             on_click=save_review, args=(item.key, None, item.Com_Name))
 
                 if n_pages > 1:
                     p1, p2, p3 = st.columns([1, 2, 1])
@@ -4343,18 +4274,6 @@ elif page == "Data Quality":
                     if p3.button("Next ›", disabled=page_no >= n_pages - 1, key="rv_next", width="stretch"):
                         st.session_state["rv_page"] = page_no + 1
                         st.rerun()
-
-            wrong_species = (
-                pd.Series([v["species"] for v in rv_reviews.values() if v["verdict"] == "wrong"])
-                .value_counts()
-            )
-            if len(wrong_species):
-                st.info(
-                    "Recordings judged wrong so far: "
-                    + ", ".join(f"{sp} ({n})" for sp, n in wrong_species.items())
-                    + ". If a species turns out never to be what BirdNET says, mark it as "
-                    "'False Positive' in the ✏️ Edit species tab to remove it from the charts."
-                )
 
     elif dq_view == "Checks":
 
@@ -4684,9 +4603,13 @@ elif page == "Species":
                 with st.expander("✏️ Edit status or diet"):
                     with st.form("se_update_status"):
                         e1, e2 = st.columns(2)
+                        # Keep a status that's no longer offered (e.g. an old "False Positive")
+                        # selectable, so saving a diet change can't silently reset it.
+                        status_options = SPECIES_STATUSES + (
+                            [se_status] if se_status not in SPECIES_STATUSES and se_status != "Unknown" else [])
                         se_new_status = e1.selectbox(
-                            "UK status", SPECIES_STATUSES,
-                            index=SPECIES_STATUSES.index(se_status) if se_status in SPECIES_STATUSES else 0,
+                            "UK status", status_options,
+                            index=status_options.index(se_status) if se_status in status_options else 0,
                         )
                         se_new_diet = e2.selectbox(
                             "Diet", DIET_CATEGORIES,
