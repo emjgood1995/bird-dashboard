@@ -333,9 +333,18 @@ st.markdown("""
     border-left: 5px solid var(--accent) !important;
     border-radius: 8px !important;
     box-shadow: 0 3px 14px rgba(26,36,22,0.06) !important;
-    padding: 14px 16px 6px 16px !important;
+    padding: 14px 16px 12px 16px !important;
     margin: 0 0 10px 0 !important;
     gap: 0.4rem !important;
+  }
+  /* Streamlit pulls text blocks up 16px to offset paragraph margins; the card text
+     isn't in paragraphs, so undo that or the last line spills out of the card. */
+  [class*="st-key-newscard_"] [data-testid="stMarkdownContainer"],
+  [class*="st-key-newscard_"] [data-testid="stCaptionContainer"] {
+    margin-bottom: 0 !important;
+  }
+  [class*="st-key-newscard_"] [data-testid="stCaptionContainer"] p {
+    margin-bottom: 0 !important;
   }
   .news-stat {
     font-size: 1.9rem !important;
