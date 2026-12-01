@@ -1135,6 +1135,239 @@ def wilson_interval(successes, n, z=1.96):
     return (max(0.0, centre - half), min(1.0, centre + half))
 
 
+# ---- Per-species rules from the calibration answers (Singer et al. 2024 method) ----
+CALIB_TARGET = 0.90          # precision a rule must reach (agreed)
+CALIB_MIN_ANSWERED = 40      # answered clips before a species can be judged (agreed)
+CALIB_MIN_BANDS = 4          # ... spread across at least this many confidence bands
+CALIB_MIN_SUPPORT = 10       # answered clips a rule must keep, so it can't pass on a lucky few
+CONTEXT_WINDOWS = [("9 seconds", 9), ("1 minute", 60), ("10 minutes", 600), ("1 hour", 3600), ("24 hours", 86400)]
+
+
+@st.cache_data(max_entries=48, show_spinner=False)
+def species_detections(db_path, db_mtime_ns, db_size, com_name):
+    """All of a species' detections in time order, with seconds since 1970 for window maths."""
+    with sqlite_connection(db_path) as conn:
+        df = pd.read_sql_query(
+            "SELECT rowid AS rid, Date, Time, Confidence, File_Name FROM detections WHERE Com_Name = ?",
+            conn, params=(com_name,))
+    df["t"] = (pd.to_datetime(df["Date"] + " " + df["Time"]) - pd.Timestamp("1970-01-01")).dt.total_seconds()
+    return df.sort_values("t").reset_index(drop=True)
+
+
+def context_features(t, conf):
+    """Singer et al.'s "aggregated time-series features" for each detection.
+
+    For windows of ±9 s … ±24 h around each detection: how many other detections of
+    the same species there were, how many scored ≥0.80/0.90/0.95, and their average
+    score; plus the detection's own score. Cumulative sums keep this exact and fast.
+    """
+    t = np.asarray(t, dtype=float)
+    conf = np.asarray(conf, dtype=float)
+    feats = {"score": conf}
+    hits = {thr: np.concatenate([[0], np.cumsum(conf >= thr)]) for thr in (0.80, 0.90, 0.95)}
+    total = np.concatenate([[0.0], np.cumsum(conf)])
+    for label, width in CONTEXT_WINDOWS:
+        lo = np.searchsorted(t, t - width, side="left")
+        hi = np.searchsorted(t, t + width, side="right")
+        n = hi - lo - 1
+        feats[f"n|{label}"] = n
+        for thr, cum in hits.items():
+            feats[f"n{int(thr * 100)}|{label}"] = cum[hi] - cum[lo] - (conf >= thr)
+        feats[f"mean|{label}"] = np.where(n > 0, (total[hi] - total[lo] - conf) / np.maximum(n, 1), 0.0)
+    return pd.DataFrame(feats)
+
+
+def describe_condition(feature, cut):
+    if feature == "score":
+        return f"score ≥ {cut:.2f}"
+    kind, window = feature.split("|")
+    if kind == "mean":
+        return f"other detections within {window} average ≥ {cut:.2f}"
+    n = int(cut)
+    noun = "other detection" + ("s" if n != 1 else "")
+    if kind == "n":
+        return f"≥{n} {noun} within {window}"
+    return f"≥{n} {noun} scoring ≥{int(kind[1:]) / 100:.2f} within {window}"
+
+
+def describe_rule(rule):
+    return "Keep every detection" if not rule else " and ".join(describe_condition(f, c) for f, c in rule)
+
+
+def candidate_conditions(sample_feats):
+    conds = []
+    for col in sample_feats.columns:
+        vals = sample_feats[col].to_numpy(dtype=float)
+        if col == "score":  # the score is the main lever, so try every value in the sample
+            cuts = set(np.round(vals, 2))
+        else:
+            cuts = set(np.round(np.quantile(vals, np.linspace(0.05, 0.95, 10)), 3))
+        if col != "score" and not col.startswith("mean"):
+            cuts |= {1, 2, 3, 5, 10, 20}
+        for cut in sorted(cuts):
+            if vals.min() < cut <= vals.max():
+                conds.append((col, float(cut)))
+    return conds
+
+
+def weighted_precision(passes, y, w):
+    den = float((w * passes).sum())
+    return float((w * y * passes).sum()) / den if den else float("nan")
+
+
+def precision_interval(passes, y, w):
+    """95% interval for a weighted precision, using the effective sample size (Kish)."""
+    ww = w[passes]
+    if len(ww) == 0:
+        return (float("nan"), float("nan"))
+    p = weighted_precision(passes, y, w)
+    n_eff = ww.sum() ** 2 / (ww ** 2).sum()
+    return wilson_interval(p * n_eff, n_eff)
+
+
+def choose_rule(sample_feats, y, w, all_feats_sample):
+    """Best rule of up to two conditions: precision ≥ target with enough support, keeping the most detections.
+
+    Returns (rule, retention) or (None, 0) when no rule reaches the target.
+    """
+    if len(y) and weighted_precision(np.ones(len(y), bool), y, w) >= CALIB_TARGET:
+        return [], 1.0  # already accurate enough with no filtering
+    conds = candidate_conditions(sample_feats)
+    if not conds:
+        return None, 0.0
+    P = np.array([sample_feats[f].to_numpy() >= c for f, c in conds], dtype=np.float32)
+    A = np.array([all_feats_sample[f].to_numpy() >= c for f, c in conds], dtype=np.float32)
+    wy = (w * y).astype(np.float32)
+    wf = w.astype(np.float32)
+    support = P @ P.T
+    num = (P * wy) @ P.T
+    den = (P * wf) @ P.T
+    retention = (A @ A.T) / max(A.shape[1], 1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        prec = np.where(den > 0, num / den, 0)
+    ok = (support >= CALIB_MIN_SUPPORT) & (prec >= CALIB_TARGET)
+    ok &= np.triu(np.ones_like(ok, dtype=bool))  # each pair once; the diagonal is a single condition
+    if not ok.any():
+        return None, 0.0
+    score = np.where(ok, retention + 1e-6 * prec, -1)
+    i, j = np.unravel_index(int(score.argmax()), score.shape)
+    rule = [conds[i]] if i == j else [conds[i], conds[j]]
+    return rule, float(retention[i, j])
+
+
+def rule_passes(feats, rule):
+    keep = np.ones(len(feats), dtype=bool)
+    for feature, cut in rule:
+        keep &= feats[feature].to_numpy() >= cut
+    return keep
+
+
+@st.cache_data(max_entries=4, show_spinner="Updating calibration…")
+def calibration_results(db_path, db_mtime_ns, db_size, manifest_json, answers_json):
+    """Per-species calibration outcome from the blind answers. Keyed on the answers, so it
+    refreshes whenever a new answer is saved."""
+    manifest = json.loads(manifest_json)
+    answers = json.loads(answers_json)
+    names = clip_species_names(db_path, db_mtime_ns, db_size)
+    rows = []
+    for key, (date, species, conf, band) in manifest.get("clips", {}).items():
+        if key in answers:
+            com, sci = names.get(species, (species.replace("_", " "), species.replace("_", " ")))
+            rows.append({"key": key, "Com_Name": com, "band": int(band), "answer": answers[key]["answer"]})
+    results = {}
+    if not rows:
+        return results
+    answered = pd.DataFrame(rows)
+    for com, grp in answered.groupby("Com_Name"):
+        counts = grp["answer"].value_counts()
+        base = {"answered": len(grp), "bands": int(grp["band"].nunique()), "yes": int(counts.get("yes", 0)),
+                "no": int(counts.get("no", 0)), "unsure": int(counts.get("unsure", 0))}
+        if len(grp) < CALIB_MIN_ANSWERED or grp["band"].nunique() < CALIB_MIN_BANDS:
+            results[com] = {**base, "status": "pending"}
+            continue
+        det = species_detections(db_path, db_mtime_ns, db_size, com)
+        feats = context_features(det["t"], det["Confidence"])
+        by_name = {(d, safe_clip_name(f)): i for i, (d, f) in enumerate(zip(det["Date"], det["File_Name"]))}
+        idx, keep_rows = [], []
+        for r in grp.itertuples():
+            date, name = r.key.split("/")[-2:]
+            i = by_name.get((date, name))
+            if i is not None:
+                idx.append(i)
+                keep_rows.append(r.Index)
+        grp = grp.loc[keep_rows]
+        sample_feats = feats.iloc[idx].reset_index(drop=True)
+        y = (grp["answer"].to_numpy() == "yes").astype(float)  # "can't tell" counts as not confirmed
+        band_totals = species_band_counts(db_path, db_mtime_ns, db_size, com)
+        per_band = grp["band"].value_counts()
+        w = np.array([band_totals[b] / per_band[b] for b in grp["band"]], dtype=float)
+        rng = np.random.default_rng(0)
+        sub = feats.iloc[rng.choice(len(feats), size=min(len(feats), 20000), replace=False)]
+        all_pass = np.ones(len(y), dtype=bool)
+        base_prec = weighted_precision(all_pass, y, w)
+        rule, _ = choose_rule(sample_feats, y, w, sub)
+
+        # Honest check: choose the rule on 4/5 of the clips, test it on the other 1/5.
+        folds = rng.permutation(len(y)) % 5
+        cv_pass = np.zeros(len(y), dtype=bool)
+        for k in range(5):
+            train, test = folds != k, folds == k
+            r_k, _ = choose_rule(sample_feats[train], y[train], w[train], sub)
+            if r_k is not None:
+                cv_pass[test] = rule_passes(sample_feats[test], r_k)
+        result = {**base, "precision_all": base_prec, "precision_all_ci": precision_interval(all_pass, y, w),
+                  "cv_precision": weighted_precision(cv_pass, y, w) if cv_pass.any() else float("nan")}
+        if rule is None:
+            results[com] = {**result, "status": "unreliable", "rule": None}
+            continue
+        passes = rule_passes(sample_feats, rule)
+        results[com] = {
+            **result, "status": "calibrated", "rule": rule, "rule_text": describe_rule(rule),
+            "precision": weighted_precision(passes, y, w), "precision_ci": precision_interval(passes, y, w),
+            "retention": float(rule_passes(feats, rule).mean()),
+            "recall_sample": float((y * passes).sum() / y.sum()) if y.sum() else float("nan"),
+        }
+    return results
+
+
+@st.cache_data(max_entries=4, show_spinner=False)
+def verified_exclusions(db_path, db_mtime_ns, db_size, rules_json):
+    """Row ids of detections that fail their species' calibrated rule."""
+    rejected = set()
+    for com, rule in json.loads(rules_json).items():
+        if not rule:
+            continue
+        det = species_detections(db_path, db_mtime_ns, db_size, com)
+        feats = context_features(det["t"], det["Confidence"])
+        rejected.update(det.loc[~rule_passes(feats, [tuple(c) for c in rule]), "rid"].tolist())
+    return frozenset(rejected)
+
+
+def current_calibration():
+    """Calibration results for the latest answers (empty until species reach the minimum)."""
+    cfg = r2_settings()
+    if cfg is None:
+        return {}
+    manifest = load_r2_json(f"{calib_prefix(cfg)}/manifest.json", {})
+    answers = calibration_answers()
+    if not answers or not manifest:
+        return {}
+    return calibration_results(*database_cache_signature(DB_PATH),
+                               json.dumps(manifest, sort_keys=True), json.dumps(answers, sort_keys=True))
+
+
+def accuracy_badge(com_name, results):
+    """Small HTML badge describing a species' calibration status, or "" if not yet calibrated."""
+    r = results.get(com_name)
+    if not r or r["status"] == "pending":
+        return ""
+    if r["status"] == "unreliable":
+        return ('<span title="No rule reached 90% correct at this site" style="background:#b4532a;color:#fff;'
+                'padding:3px 10px;border-radius:8px;font-size:0.85rem;font-weight:600">⚠ Unreliable at this site</span>')
+    return ('<span title="Measured by blind calibration" style="background:#3d6b44;color:#fff;padding:3px 10px;'
+            f'border-radius:8px;font-size:0.85rem;font-weight:600">✓ Calibrated: {r["precision"]:.0%} correct</span>')
+
+
 @st.cache_data(max_entries=64, show_spinner=False)
 def species_band_counts(db_path, db_mtime_ns, db_size, com_name):
     """How many of a species' detections fall in each calibration band (0.70–0.75 … 0.95–1.00)."""
@@ -1310,7 +1543,8 @@ def load_detection_rows(
     end_date=None,
     years=(),
     months=(),
-    drop_one_offs=False,
+    detection_filter="all",
+    calib_rules_json="{}",
 ):
     where_sql, params = sql_where_clause(
         min_conf=min_conf,
@@ -1322,17 +1556,24 @@ def load_detection_rows(
         months=months,
     )
     query = (
-        "SELECT Date, Time, Sci_Name, Com_Name, Confidence, Lat, Lon "
+        "SELECT rowid AS _rid, Date, Time, Sci_Name, Com_Name, Confidence, Lat, Lon "
         f"FROM detections{where_sql}"
     )
     with sqlite_connection(db_path) as conn:
         data = pd.read_sql_query(query, conn, params=params)
-    if drop_one_offs and len(data):
-        one_offs = one_off_species_days(db_path, db_mtime_ns, db_size)
-        if one_offs:
-            keys = data["Com_Name"].astype(str) + "|" + data["Date"].astype(str)
-            data = data[~keys.isin(one_offs)].reset_index(drop=True)
-    return enrich_detection_data(data, species_catalog)
+    if detection_filter != "all" and len(data):
+        keys = data["Com_Name"].astype(str) + "|" + data["Date"].astype(str)
+        one_off = keys.isin(one_off_species_days(db_path, db_mtime_ns, db_size))
+        if detection_filter == "verified":
+            # Calibrated species: their own measured rule. Everything else: the one-off rule.
+            rules = json.loads(calib_rules_json)
+            calibrated = data["Com_Name"].isin(list(rules))
+            failed_rule = data["_rid"].isin(verified_exclusions(db_path, db_mtime_ns, db_size, calib_rules_json))
+            drop = (calibrated & failed_rule) | (~calibrated & one_off)
+        else:
+            drop = one_off
+        data = data[~drop].reset_index(drop=True)
+    return enrich_detection_data(data.drop(columns="_rid"), species_catalog)
 
 
 def load_diet_map():
@@ -3072,7 +3313,11 @@ def render_news_insight(insight, all_data=None, period_data=None, start_date=Non
                          if stat else "")
             st.markdown(
                 f'{stat_html}<div class="news-headline">{html.escape(str(insight["headline"]))}</div>'
-                f'<div class="news-detail">{html.escape(str(insight["detail"]))}</div>',
+                f'<div class="news-detail">{html.escape(str(insight["detail"]))}</div>'
+                + ('<div class="news-detail" style="color:#b4532a;margin-top:4px">⚠ This species is unreliable '
+                   'at this site: no rule reached 90% correct in calibration.</div>'
+                   if species and globals().get("CALIB_RESULTS", {}).get(species, {}).get("status") == "unreliable"
+                   else ""),
                 unsafe_allow_html=True,
             )
             if species and start_date is not None and available_clip_keys():
@@ -3222,7 +3467,7 @@ active_bird_filters = sum([
     bool(st.session_state.get("f_species")),
     bool(st.session_state.get("f_status")),
     st.session_state.get("f_min_conf", conf_floor) > conf_floor,
-    not st.session_state.get("f_one_offs", True),
+    st.session_state.get("f_detections", "verified") != "verified",
 ])
 with st.sidebar.expander(
     "🐦 Filter birds" + (f" ({active_bird_filters} active)" if active_bird_filters else ""),
@@ -3248,25 +3493,39 @@ with st.sidebar.expander(
             "species, listen to it on Data Quality → Review recordings."
         ),
     )
-    hide_one_offs = st.checkbox(
-        "Hide one-off detections", value=True, key="f_one_offs",
+    DETECTION_FILTERS = {
+        "verified": "Verified (recommended)",
+        "one_offs": "Hide one-off detections",
+        "all": "Everything BirdNET recorded",
+    }
+    detection_filter = st.selectbox(
+        "Detections to show", list(DETECTION_FILTERS), format_func=DETECTION_FILTERS.get,
+        key="f_detections",
         help=(
-            "Leaves out a species on any day it was detected only once. A bird within range "
-            "almost always calls more than once, so lone detections are mostly misidentifications. "
-            "They're listed, with recordings, on Data Quality → Checks."
+            "Verified: species calibrated on Data Quality → 🎯 Calibrate use their own measured rule "
+            "(chosen to be at least 90% correct); other species hide one-off detections. "
+            "Hide one-off detections: leaves out a species on any day it was detected only once. "
+            "Everything: no filtering."
         ),
     )
+    hide_one_offs = detection_filter != "all"
 
 selected_status_sci_names = sci_names_for_statuses(tuple(status_list))
 # Species are never hidden because of their status; only the one-off rule and the
 # user's own species/status choices filter the data.
 filtered_status_sci_names = sci_names_for_statuses(tuple(status_list))
 
+# Calibration rules from the blind answers (empty until species reach the minimum).
+CALIB_RESULTS = current_calibration()
+CALIB_RULES_JSON = json.dumps(
+    {com: r["rule"] for com, r in CALIB_RESULTS.items() if r["status"] == "calibrated"}, sort_keys=True)
+
 query_common = {
     "min_conf": min_conf,
     "species": tuple(species_list),
     "sci_names": filtered_status_sci_names,
-    "drop_one_offs": hide_one_offs,
+    "detection_filter": detection_filter,
+    "calib_rules_json": CALIB_RULES_JSON,
 }
 query_dated = {
     **query_common,
@@ -3324,7 +3583,8 @@ if page == "Data Quality":
         end_date=end_date,
         years=tuple(selected_years),
         months=tuple(selected_months),
-        drop_one_offs=hide_one_offs,
+        detection_filter=detection_filter,
+        calib_rules_json=CALIB_RULES_JSON,
     )
 
 daily_available_dates = (
@@ -4445,6 +4705,7 @@ elif page == "Data Quality":
     dq_view = page_tabs("dataquality", {
         "Review recordings": ("🎧", "Compare doubtful recordings with reference songs"),
         "Calibrate": ("🎯", "Measure each species' accuracy by listening to a random sample"),
+        "Accuracy": ("📊", "Measured accuracy and rules per species"),
         "Checks": ("🔍", "Confidence charts and likely misidentifications"),
         "Edit species": ("✏️", "Set UK status and diet for species"),
     })
@@ -4662,6 +4923,79 @@ elif page == "Data Quality":
                     st.caption("'Can't tell' counts as not confirmed, as in Singer et al. (2024). "
                                "Ranges are 95% Wilson intervals; they narrow as more clips are answered.")
 
+    elif dq_view == "Accuracy":
+        st.caption(
+            "How often each species' detections are right at this site, measured from your blind answers "
+            f"on 🎯 Calibrate (method: Singer et al. 2024). A species needs {CALIB_MIN_ANSWERED} answers across "
+            f"{CALIB_MIN_BANDS}+ confidence bands to be judged. Each gets the rule that keeps the most detections "
+            f"while being at least {CALIB_TARGET:.0%} correct; with no such rule it's marked unreliable."
+        )
+        statuses = pd.Series({c: r["status"] for c, r in CALIB_RESULTS.items()}, dtype="object")
+        a1, a2, a3 = st.columns(3)
+        a1.metric("Calibrated", int((statuses == "calibrated").sum()))
+        a2.metric("Unreliable", int((statuses == "unreliable").sum()),
+                  help="Enough answers, but no rule reached 90% correct.")
+        a3.metric("Still collecting answers", int((statuses == "pending").sum()))
+
+        judged = {c: r for c, r in CALIB_RESULTS.items() if r["status"] != "pending"}
+        if judged:
+            def pct_range(ci):
+                return f"{ci[0]:.0%}–{ci[1]:.0%}" if ci and not any(map(math.isnan, ci)) else ""
+            table = pd.DataFrame([{
+                "Species": c,
+                "Status": "✓ Calibrated" if r["status"] == "calibrated" else "⚠ Unreliable",
+                "Answered": r["answered"],
+                "True positives": r["yes"],
+                "False positives": r["no"],
+                "Can't tell": r["unsure"],
+                "Correct, all detections": r["precision_all"],
+                "95% range (all)": pct_range(r.get("precision_all_ci")),
+                "Rule": r.get("rule_text", "No rule reaches 90%"),
+                "Correct with rule": r.get("precision"),
+                "95% range (rule)": pct_range(r.get("precision_ci")),
+                "Correct on unseen clips": r.get("cv_precision"),
+                "Detections kept": r.get("retention"),
+                "True detections kept": r.get("recall_sample"),
+            } for c, r in sorted(judged.items(), key=lambda kv: (kv[1]["status"], kv[0]))])
+            pct = lambda label, helptext: st.column_config.ProgressColumn(
+                label, format="percent", min_value=0, max_value=1, help=helptext)
+            st.dataframe(
+                table, hide_index=True, width="stretch",
+                column_config={
+                    "Correct, all detections": pct("Correct, all detections",
+                                                   "Share of all its detections that are right, before any rule "
+                                                   "(answers weighted by how many detections each band has)."),
+                    "Correct with rule": pct("Correct with rule", "Share right among the detections the rule keeps."),
+                    "Correct on unseen clips": pct("Correct on unseen clips",
+                                                   "5-fold cross-validation: the rule chosen without a fifth of "
+                                                   "the answers, tested on that fifth. A check against overfitting."),
+                    "Detections kept": pct("Detections kept", "Share of all its detections that pass the rule."),
+                    "True detections kept": pct("True detections kept",
+                                                "Share of answered-correct clips the rule keeps: the cost of "
+                                                "filtering in genuine birds."),
+                    "False positives": st.column_config.NumberColumn("False positives", help="Answered 'No'."),
+                    "Can't tell": st.column_config.NumberColumn(
+                        "Can't tell", help="Counted as not confirmed. Many of these suggest a species is hard to "
+                                           "verify by ear rather than misidentified."),
+                },
+            )
+            st.caption("False negatives and true negatives (birds BirdNET missed) can't be measured, because "
+                       "the recorder only keeps what it detected; this is the half of the confusion matrix "
+                       "the data supports.")
+        else:
+            st.info(f"No species has {CALIB_MIN_ANSWERED} answers yet. Keep going on 🎯 Calibrate; species "
+                    "appear here as they reach the minimum.")
+
+        pending = {c: r for c, r in CALIB_RESULTS.items() if r["status"] == "pending"}
+        if pending:
+            with st.expander(f"Progress towards the minimum ({len(pending)} species)"):
+                st.dataframe(pd.DataFrame([{
+                    "Species": c, "Answered": r["answered"],
+                    "Needed": max(CALIB_MIN_ANSWERED - r["answered"], 0),
+                    "Bands covered": f"{r['bands']} of 6",
+                } for c, r in sorted(pending.items(), key=lambda kv: -kv[1]["answered"])]),
+                    hide_index=True, width="stretch")
+
     elif dq_view == "Checks":
 
         # ── One-off detections ──
@@ -4670,8 +5004,8 @@ elif page == "Data Quality":
             "Species detected only once on a given day. A bird within range almost always calls more "
             "than once (at this site, birds that are certainly present had a lone detection on only "
             "3% of days), so these are mostly misidentifications. "
-            + ("They're currently hidden from the rest of the dashboard; untick 'Hide one-off "
-               "detections' under 🐦 Filter birds to include them." if hide_one_offs
+            + ("Species not yet calibrated have these hidden; choose 'Everything BirdNET recorded' "
+               "under 🐦 Filter birds to include them." if hide_one_offs
                else "They're currently included in the dashboard.")
         )
         oo = one_off_detections(*db_signature, start_date, end_date)
@@ -4968,7 +5302,8 @@ elif page == "Species":
                 f'<span style="background:{STATUS_COLORS.get(se_status, "#8c9c8c")};color:#fff;padding:3px 10px;'
                 f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(str(se_status))}</span>'
                 f'<span style="background:{DIET_COLORS.get(se_diet, "#8c9c8c")};color:#fff;padding:3px 10px;'
-                f'border-radius:8px;font-size:0.85rem;font-weight:600">{html.escape(str(se_diet))}</span>'
+                f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(str(se_diet))}</span>'
+                + accuracy_badge(se_com, CALIB_RESULTS)
             )
 
             wiki = fetch_wiki_summary(se_sci) or fetch_wiki_summary(se_com)
@@ -5089,6 +5424,12 @@ elif page == "Species":
             summary["Streak"] = summary["Com_Name"].map(
                 sp_all.groupby("Com_Name")["date"].apply(longest_streak)
             )
+            def accuracy_label(com):
+                r = CALIB_RESULTS.get(com)
+                if not r or r["status"] == "pending":
+                    return ""
+                return "⚠ unreliable" if r["status"] == "unreliable" else f"✓ {r['precision']:.0%} correct"
+            summary["Accuracy"] = summary["Com_Name"].map(accuracy_label)
             summary = summary.sort_values("Detections", ascending=False).reset_index(drop=True)
             summary_labels = (summary["Com_Name"] + "  (" + summary["Sci_Name"] + ")").tolist()
 
@@ -5124,6 +5465,9 @@ elif page == "Species":
                         "Longest streak", format="%d days", help="Most consecutive days recorded"),
                     "Confidence": st.column_config.NumberColumn(
                         "Avg confidence", format="%.2f", help="Average BirdNET confidence"),
+                    "Accuracy": st.column_config.TextColumn(
+                        "Accuracy", help="From blind calibration (Data Quality → 🎯 Calibrate); blank until "
+                                         f"a species has {CALIB_MIN_ANSWERED} answers."),
                 },
             )
 
