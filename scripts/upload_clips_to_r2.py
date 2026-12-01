@@ -9,6 +9,8 @@ BirdNET-Pi saves a clip for nearly every detection (thousands a day in spring),
 so not everything is kept. A clip is kept in R2 if it is:
   - one of the PER_DAY most confident clips of its species on its day, within
     the last KEEP_DAYS days, or
+  - one of the LOW_PER_DAY least confident clips of its species on its day,
+    within the last LOW_DAYS days (for reviewing doubtful identifications), or
   - one of the BEST_PER_SPECIES most confident clips of its species ever, or
   - any clip of a rarer species (fewer than RARE_DETECTIONS detections).
 
@@ -53,6 +55,8 @@ PREFIX = os.environ.get("CLIPS_PREFIX", "clips").strip("/")
 KEEP_DAYS = int(os.environ.get("CLIPS_KEEP_DAYS", 183))      # ~6 months
 BEST_PER_SPECIES = int(os.environ.get("CLIPS_BEST_PER_SPECIES", 3))
 PER_DAY = int(os.environ.get("CLIPS_PER_DAY", 5))
+LOW_PER_DAY = int(os.environ.get("CLIPS_LOW_PER_DAY", 2))
+LOW_DAYS = int(os.environ.get("CLIPS_LOW_DAYS", 30))
 RARE_DETECTIONS = int(os.environ.get("CLIPS_RARE_DETECTIONS", 200))
 WORKERS = int(os.environ.get("CLIPS_WORKERS", 6))
 
@@ -173,9 +177,13 @@ def main():
             keep.update(k for _, _, k in clips)                        # rarer species: everything
         else:
             keep.update(k for _, _, k in sorted(clips, reverse=True)[:BEST_PER_SPECIES])  # best ever
+    low_cutoff = today - dt.timedelta(days=LOW_DAYS)
     for (date, species), clips in by_day.items():
-        if dt.date.fromisoformat(date) >= cutoff:
+        day = dt.date.fromisoformat(date)
+        if day >= cutoff:
             keep.update(k for _, k in sorted(clips, reverse=True)[:PER_DAY])  # best few each day
+        if day >= low_cutoff:
+            keep.update(k for _, k in sorted(clips)[:LOW_PER_DAY])  # least confident, for review
 
     to_upload = [(k, path, info) for k, (path, info) in candidates.items() if k in keep]
     to_delete = [k for k in state if k not in keep]

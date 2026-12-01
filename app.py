@@ -949,6 +949,114 @@ def load_species_catalog(
     return catalog
 
 
+# ---- Reviewing recordings ----
+CLIP_NAME_RE = re.compile(
+    r"^(?P<species>.+)-(?P<conf>\d+)-(?P<date>\d{4}-\d{2}-\d{2})-birdnet-(?P<time>\d{2}_\d{2}_\d{2})\.mp3$"
+)
+REVIEW_VERDICTS = {
+    "correct": "✅ Yes, that's it",
+    "wrong": "❌ No, it's not",
+    "unsure": "🤷 Can't tell",
+}
+
+
+def reviews_key(cfg):
+    return f"{clips_prefix(cfg)}/reviews.json"
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _fetch_reviews(account_id, access_key_id, secret_access_key, bucket, key):
+    obj = r2_client(account_id, access_key_id, secret_access_key).get_object(Bucket=bucket, Key=key)
+    return json.loads(obj["Body"].read())
+
+
+def load_reviews():
+    """Review answers stored in R2: {clip key: {"verdict", "species", "at"}}."""
+    cfg = r2_settings()
+    if cfg is None:
+        return {}
+    try:
+        return dict(_fetch_reviews(cfg["account_id"], cfg["access_key_id"], cfg["secret_access_key"],
+                                   cfg["bucket"], reviews_key(cfg)))
+    except Exception:
+        return {}  # none saved yet (failures aren't cached, so this is retried)
+
+
+def save_review(clip_key, verdict, species):
+    """Record an answer for one recording. Stored in R2, not GitHub, so the app doesn't redeploy."""
+    cfg = r2_settings()
+    _fetch_reviews.clear()
+    reviews = load_reviews()
+    if verdict is None:
+        reviews.pop(clip_key, None)
+    else:
+        reviews[clip_key] = {"verdict": verdict, "species": species,
+                             "at": datetime.datetime.now().isoformat(timespec="seconds")}
+    try:
+        r2_client_from_settings(cfg).put_object(
+            Bucket=cfg["bucket"], Key=reviews_key(cfg),
+            Body=json.dumps(reviews, indent=1).encode(), ContentType="application/json")
+        st.session_state["review_notice"] = None
+    except Exception as exc:
+        st.session_state["review_notice"] = f"Couldn't save that answer: {exc}"
+    _fetch_reviews.clear()
+
+
+@st.cache_data(max_entries=2, show_spinner=False)
+def clip_species_names(db_path, db_mtime_ns, db_size):
+    """Map clip-file species prefixes (e.g. 'Cettis_Warbler') to (Com_Name, Sci_Name)."""
+    with sqlite_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT Com_Name, Sci_Name, MIN(File_Name) FROM detections GROUP BY Com_Name, Sci_Name"
+        ).fetchall()
+    names = {}
+    for com, sci, file_name in rows:
+        m = re.match(r"^(.+)-\d+-\d{4}-\d{2}-\d{2}-birdnet-", file_name or "")
+        if m:
+            names[m.group(1)] = (com, sci)
+    return names
+
+
+def stored_clips_table():
+    """Every recording stored in R2, with species, date, time and confidence."""
+    names = clip_species_names(*database_cache_signature(DB_PATH))
+    rows = []
+    for key in available_clip_keys():
+        m = CLIP_NAME_RE.match(key.rsplit("/", 1)[-1])
+        if not m or m["species"] not in names:
+            continue
+        com, sci = names[m["species"]]
+        rows.append({"key": key, "Com_Name": com, "Sci_Name": sci, "Date": m["date"],
+                     "Time": m["time"].replace("_", ":"), "Confidence": int(m["conf"]) / 100})
+    return pd.DataFrame(rows, columns=["key", "Com_Name", "Sci_Name", "Date", "Time", "Confidence"])
+
+
+@st.cache_data(max_entries=2, show_spinner=False)
+def recent_arrival_species(db_path, db_mtime_ns, db_size, fortnight=14, before=30):
+    """Species heard in the last fortnight but not in the `before` days preceding it.
+
+    Same rule as Garden News' "Comings and goings". Returns {Com_Name: "First ever" | "Returning"}.
+    """
+    with sqlite_connection(db_path) as conn:
+        last = conn.execute("SELECT MAX(Date) FROM detections").fetchone()[0]
+        if not last:
+            return {}
+        end = datetime.date.fromisoformat(last)
+        start = end - datetime.timedelta(days=fortnight - 1)
+        prior = start - datetime.timedelta(days=before)
+        rows = conn.execute(
+            """
+            SELECT Com_Name,
+                   EXISTS(SELECT 1 FROM detections d2 WHERE d2.Com_Name = d.Com_Name AND d2.Date < ?) AS seen_before
+            FROM detections d
+            WHERE Date >= ?
+            GROUP BY Com_Name
+            HAVING Com_Name NOT IN (SELECT DISTINCT Com_Name FROM detections WHERE Date >= ? AND Date < ?)
+            """,
+            (str(start), str(start), str(prior), str(start)),
+        ).fetchall()
+    return {com: ("Returning" if seen else "First ever") for com, seen in rows}
+
 @st.cache_data(max_entries=64)
 def detection_bounds(db_path, db_mtime_ns, db_size, min_conf=None, species=(), sci_names=None):
     where_sql, params = sql_where_clause(
@@ -3210,50 +3318,6 @@ if page == "Garden News":
                     unsafe_allow_html=True,
                 )
 
-            # ── News feed ──
-            st.markdown('<div class="news-feed-title">Garden News</div>', unsafe_allow_html=True)
-            garden_events = load_garden_events()
-            news_insights = build_news_insights(
-                daily_base,
-                daily_view,
-                daily_window_start,
-                daily_window_end,
-                garden_events,
-                weather_daily,
-            )
-
-            visible_news_insights = select_visible_news_insights(news_insights)
-            visible_news_keys = {insight_key(insight) for insight in visible_news_insights}
-            if visible_news_insights:
-                for insight_idx, insight in enumerate(visible_news_insights):
-                    render_news_insight(
-                        insight,
-                        daily_base,
-                        daily_view,
-                        daily_window_start,
-                        daily_window_end,
-                        weather_daily,
-                        index=insight_idx,
-                    )
-            else:
-                st.info("No major changes detected for this period.")
-
-            hidden_news_insights = [
-                insight for insight in news_insights
-                if insight_key(insight) not in visible_news_keys
-            ]
-            if hidden_news_insights:
-                with st.expander(f"{len(hidden_news_insights)} more headlines"):
-                    st.dataframe(
-                        pd.DataFrame(
-                            [{"Headline": i["headline"], "Detail": i["detail"]} for i in hidden_news_insights]
-                        ),
-                        hide_index=True,
-                        width="stretch",
-                    )
-
-            st.divider()
-
             # ── Activity through the day ──
             st.subheader("Activity through the day")
             hour_df = hourly_total.rename_axis("Hour").reset_index(name="Detections")
@@ -3396,6 +3460,49 @@ if page == "Garden News":
                         column_config={"Com_Name": "Species", "last": "Last heard",
                                        "days": st.column_config.NumberColumn(
                                            "Days heard before", format="%d")},
+                    )
+
+            st.divider()
+            # ── News feed ──
+            st.markdown('<div class="news-feed-title">Headlines</div>', unsafe_allow_html=True)
+            garden_events = load_garden_events()
+            news_insights = build_news_insights(
+                daily_base,
+                daily_view,
+                daily_window_start,
+                daily_window_end,
+                garden_events,
+                weather_daily,
+            )
+
+            visible_news_insights = select_visible_news_insights(news_insights)
+            visible_news_keys = {insight_key(insight) for insight in visible_news_insights}
+            if visible_news_insights:
+                for insight_idx, insight in enumerate(visible_news_insights):
+                    render_news_insight(
+                        insight,
+                        daily_base,
+                        daily_view,
+                        daily_window_start,
+                        daily_window_end,
+                        weather_daily,
+                        index=insight_idx,
+                    )
+            else:
+                st.info("No major changes detected for this period.")
+
+            hidden_news_insights = [
+                insight for insight in news_insights
+                if insight_key(insight) not in visible_news_keys
+            ]
+            if hidden_news_insights:
+                with st.expander(f"{len(hidden_news_insights)} more headlines"):
+                    st.dataframe(
+                        pd.DataFrame(
+                            [{"Headline": i["headline"], "Detail": i["detail"]} for i in hidden_news_insights]
+                        ),
+                        hide_index=True,
+                        width="stretch",
                     )
 
 
@@ -4125,11 +4232,131 @@ elif page == "Data Quality":
          "Species not yet given a diet category. Classify them under Edit species."),
     ])
     dq_view = page_tabs("dataquality", {
-        "Review": ("🔍", "Check confidence and spot likely misidentifications"),
+        "Review recordings": ("🎧", "Listen and compare doubtful recordings"),
+        "Checks": ("🔍", "Confidence charts and likely misidentifications"),
         "Edit species": ("✏️", "Set UK status and diet for species"),
     })
 
-    if dq_view == "Review":
+    if dq_view == "Review recordings":
+        if not available_clip_keys():
+            st.info("No recordings are stored yet. They're uploaded from the Pi each night.")
+        else:
+            st.caption(
+                "Listen to each garden recording next to a reference recording of the species BirdNET "
+                "named, then say whether it matches. Answers are saved and reviewed recordings leave "
+                "the queue."
+            )
+            if st.session_state.get("review_notice"):
+                st.warning(st.session_state["review_notice"])
+
+            rv_clips = stored_clips_table()
+            rv_reviews = load_reviews()
+            arrivals = recent_arrival_species(*db_signature)
+            status_by_com = species_catalog.drop_duplicates("Com_Name").set_index("Com_Name")["UK_Status"].astype(str)
+            flagged = set(status_by_com[status_by_com == "Review Recording"].index)
+            rejected_species = set(status_by_com[status_by_com == "False Positive"].index)
+
+            f1, f2, f3 = st.columns([1.2, 1.6, 1])
+            rv_threshold = f1.slider("Low confidence means below", 0.70, 0.95, 0.80, 0.01, key="rv_threshold")
+            reason_options = ["New arrivals", "Low confidence", "Flagged for review"]
+            rv_reasons = f2.multiselect("Include", reason_options, default=reason_options, key="rv_reasons")
+            rv_show_done = f3.toggle("Show reviewed", value=False, key="rv_show_done")
+
+            def reasons_for(row):
+                found = []
+                if row.Com_Name in arrivals and "New arrivals" in rv_reasons:
+                    found.append(f"🆕 New arrival ({arrivals[row.Com_Name].lower()})")
+                if row.Com_Name in flagged and "Flagged for review" in rv_reasons:
+                    found.append("🚩 Flagged for review")
+                if row.Confidence < rv_threshold and "Low confidence" in rv_reasons:
+                    found.append("📉 Low confidence")
+                return found
+
+            queue = rv_clips[~rv_clips["Com_Name"].isin(rejected_species)].copy()
+            queue["reasons"] = [reasons_for(r) for r in queue.itertuples()]
+            queue = queue[queue["reasons"].str.len() > 0]
+            queue["verdict"] = queue["key"].map(lambda k: rv_reviews.get(k, {}).get("verdict"))
+            queue["priority"] = queue["reasons"].map(
+                lambda rs: 0 if any(r.startswith("🆕") for r in rs) else 1 if any(r.startswith("🚩") for r in rs) else 2)
+            queue = queue.sort_values(["priority", "Confidence", "Date"], ascending=[True, True, False])
+            # A few recordings per species is enough to judge it, and stops common birds swamping the queue.
+            queue = queue.groupby("Com_Name", sort=False).head(3)
+            todo = queue[queue["verdict"].isna()]
+            shown = queue if rv_show_done else todo
+
+            verdicts = pd.Series([v["verdict"] for v in rv_reviews.values()], dtype="object")
+            s1, s2, s3 = st.columns(3)
+            s1.metric("Waiting for review", f"{len(todo):,}",
+                      help="At most 3 recordings per species, least confident first.")
+            s2.metric("Reviewed so far", f"{len(rv_reviews):,}")
+            s3.metric("Judged wrong", f"{int((verdicts == 'wrong').sum()):,}")
+
+            if shown.empty:
+                st.success("Nothing waiting for review. 🎉")
+            else:
+                page_size = 5
+                n_pages = (len(shown) - 1) // page_size + 1
+                page_no = min(st.session_state.get("rv_page", 0), n_pages - 1)
+                for item in shown.iloc[page_no * page_size:(page_no + 1) * page_size].itertuples():
+                    with st.container(border=True):
+                        when = pd.to_datetime(item.Date)
+                        st.markdown(
+                            f"**{item.Com_Name}** · *{item.Sci_Name}*  \n"
+                            f"{when:%a %d %b %Y} at {item.Time[:5]} · {item.Confidence:.0%} confident · "
+                            + " · ".join(item.reasons)
+                        )
+                        g_col, r_col, p_col = st.columns([1, 1, 0.45], gap="medium")
+                        with g_col:
+                            st.caption("🏡 Your garden")
+                            st.audio(clip_url(item.key), format="audio/mpeg")
+                        with r_col:
+                            st.caption(f"📚 Reference {item.Com_Name}")
+                            ref = fetch_bird_audio(item.Sci_Name)
+                            if ref and ref["file"]:
+                                st.audio(ref["file"], format=ref["format"])
+                                st.caption(f"[Wikimedia Commons]({ref['page']})")
+                            else:
+                                st.caption("No reference recording found on Wikimedia Commons.")
+                        with p_col:
+                            wiki = fetch_wiki_summary(item.Sci_Name) or fetch_wiki_summary(item.Com_Name)
+                            if wiki and wiki.get("thumbnail_url"):
+                                st.image(wiki["thumbnail_url"], width="stretch")
+                        b_cols = st.columns(4)
+                        for b_col, (verdict, label) in zip(b_cols, REVIEW_VERDICTS.items()):
+                            b_col.button(
+                                label, key=f"rv_{verdict}_{item.key}",
+                                type="primary" if item.verdict == verdict else "secondary",
+                                on_click=save_review, args=(item.key, verdict, item.Com_Name),
+                                width="stretch",
+                            )
+                        if isinstance(item.verdict, str):
+                            b_cols[3].button("↩️ Undo", key=f"rv_undo_{item.key}", width="stretch",
+                                             on_click=save_review, args=(item.key, None, item.Com_Name))
+
+                if n_pages > 1:
+                    p1, p2, p3 = st.columns([1, 2, 1])
+                    if p1.button("‹ Previous", disabled=page_no == 0, key="rv_prev", width="stretch"):
+                        st.session_state["rv_page"] = page_no - 1
+                        st.rerun()
+                    p2.markdown(f"<div style='text-align:center;padding-top:6px'>Page {page_no + 1} of {n_pages}</div>",
+                                unsafe_allow_html=True)
+                    if p3.button("Next ›", disabled=page_no >= n_pages - 1, key="rv_next", width="stretch"):
+                        st.session_state["rv_page"] = page_no + 1
+                        st.rerun()
+
+            wrong_species = (
+                pd.Series([v["species"] for v in rv_reviews.values() if v["verdict"] == "wrong"])
+                .value_counts()
+            )
+            if len(wrong_species):
+                st.info(
+                    "Recordings judged wrong so far: "
+                    + ", ".join(f"{sp} ({n})" for sp, n in wrong_species.items())
+                    + ". If a species turns out never to be what BirdNET says, mark it as "
+                    "'False Positive' in the ✏️ Edit species tab to remove it from the charts."
+                )
+
+    elif dq_view == "Checks":
 
         # ── Confidence Distribution ──
         st.subheader("Confidence Distribution")

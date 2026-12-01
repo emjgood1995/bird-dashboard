@@ -89,11 +89,13 @@ bucket = "bird-dashboard"
     (spectrogram PNGs are skipped), using the same `~/.config/birdmic/r2.env`.
   - BirdNET-Pi saves a clip for nearly every detection (up to ~3,000 a day), so
     only these are kept: the 5 most confident clips per species per day for the
-    last 6 months, plus the 3 most confident clips of every species ever and
-    every clip of species with fewer than 200 detections.
+    last 6 months, the 2 least confident clips per species per day for the last
+    30 days (for reviewing doubtful identifications), plus the 3 most
+    confident clips of every species ever and every clip of species with
+    fewer than 200 detections.
   - Writes `clips/manifest.json`, which the dashboard reads to offer playback.
   - `--dry-run` shows what it would do. Settings can be changed with env vars
-    (`CLIPS_PER_DAY`, `CLIPS_KEEP_DAYS`, `CLIPS_BEST_PER_SPECIES`, `CLIPS_RARE_DETECTIONS`).
+    (`CLIPS_PER_DAY`, `CLIPS_LOW_PER_DAY`, `CLIPS_LOW_DAYS`, `CLIPS_KEEP_DAYS`, `CLIPS_BEST_PER_SPECIES`, `CLIPS_RARE_DETECTIONS`).
 
 Cron example (after the database upload):
 
