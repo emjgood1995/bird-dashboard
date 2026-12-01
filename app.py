@@ -20,6 +20,12 @@ from scipy.spatial.distance import pdist, squareform
 from sklearn.manifold import MDS
 from zoneinfo import ZoneInfo
 import pydeck as pdk
+import pyarrow as pa
+
+# pandas stores text with pyarrow, whose default memory pool keeps freed memory for
+# reuse. The system allocator lets the malloc_trim call at the end of each run hand
+# it back to the operating system, keeping the app under Streamlit Cloud's limit.
+pa.set_memory_pool(pa.system_memory_pool())
 
 st.set_page_config(layout="wide", page_title="Garden Bird Dashboard", page_icon="🐦")
 
@@ -987,14 +993,14 @@ def spectrogram_from_audio(raw):
     return times[::step], freqs[keep] / 1000, db[:, ::step].astype("float32")
 
 
-@st.cache_data(ttl=7 * 86400, max_entries=300, show_spinner=False)
+@st.cache_data(ttl=7 * 86400, max_entries=60, show_spinner=False)  # ~0.4 MB each
 def clip_spectrogram(key):
     cfg = r2_settings()
     raw = r2_client_from_settings(cfg).get_object(Bucket=cfg["bucket"], Key=key)["Body"].read()
     return spectrogram_from_audio(raw)
 
 
-@st.cache_data(ttl=86400, max_entries=200, show_spinner=False)
+@st.cache_data(ttl=86400, max_entries=40, show_spinner=False)
 def _reference_spectrogram(url):
     resp = requests.get(url, headers=WIKI_HEADERS, timeout=(3, 10), stream=True)
     resp.raise_for_status()
@@ -1159,7 +1165,7 @@ CALIB_MIN_SUPPORT = 10       # answered clips a rule must keep, so it can't pass
 CONTEXT_WINDOWS = [("9 seconds", 9), ("1 minute", 60), ("10 minutes", 600), ("1 hour", 3600), ("24 hours", 86400)]
 
 
-@st.cache_data(max_entries=48, show_spinner=False)
+@st.cache_data(max_entries=8, show_spinner=False)
 def species_detections(db_path, db_mtime_ns, db_size, com_name):
     """All of a species' detections in time order, with seconds since 1970 for window maths."""
     with sqlite_connection(db_path) as conn:
@@ -1448,29 +1454,49 @@ def station_has_location(db_path, db_mtime_ns, db_size):
     return row is not None
 
 
+TEXT_COLUMNS = ["Date", "Time", "Sci_Name", "Com_Name"]
+
+
+def compact_detection_chunk(chunk):
+    """Store a chunk of raw detections compactly: Arrow text, 32-bit coordinates.
+
+    Confidence stays 64-bit on purpose: in 32 bits 0.70 becomes 0.6999…, which would
+    change which detections pass the confidence slider.
+    """
+    present = [c for c in TEXT_COLUMNS if c in chunk.columns]
+    chunk[present] = chunk[present].astype("string[pyarrow]")
+    for col in ("Lat", "Lon"):
+        if col in chunk.columns:
+            chunk[col] = chunk[col].astype("float32")
+    return chunk
+
+
 def enrich_detection_data(data, species_catalog):
-    source_text_columns = ["Date", "Time", "Sci_Name", "Com_Name"]
-    data[source_text_columns] = data[source_text_columns].astype("string[pyarrow]")
+    data = compact_detection_chunk(data)
     data["timestamp"] = pd.to_datetime(data["Date"] + " " + data["Time"], errors="coerce")
     data = data.drop(columns="Time")
-    data["hour"] = data["timestamp"].dt.hour.astype(int)
-    data["week"] = data["timestamp"].dt.isocalendar().week.astype(int)
-    data["month"] = data["timestamp"].dt.month.astype(int)
-    data["year"] = data["timestamp"].dt.year.astype(int)
-    data["month_num"] = data["timestamp"].dt.month.astype(int)
+    # 32-bit whole numbers: half the memory of the default, with plenty of headroom.
+    data["hour"] = data["timestamp"].dt.hour.astype("int32")
+    data["week"] = data["timestamp"].dt.isocalendar().week.astype("int32")
+    data["month"] = data["timestamp"].dt.month.astype("int32")
+    data["year"] = data["timestamp"].dt.year.astype("int32")
+    data["month_num"] = data["month"]
     data["date"] = data["timestamp"].dt.date
-    data["doy"] = data["timestamp"].dt.dayofyear.astype(int)
+    data["doy"] = data["timestamp"].dt.day_of_year.astype("int32")
     data["season"] = data["month_num"].map({
         1: "Winter", 2: "Winter", 3: "Spring", 4: "Spring",
         5: "Spring", 6: "Summer", 7: "Summer", 8: "Summer",
         9: "Autumn", 10: "Autumn", 11: "Autumn", 12: "Winter",
     })
     data = data.merge(
-        species_catalog[["Sci_Name", "UK_Common_Name", "UK_Status", "Diet"]],
+        species_catalog[["Sci_Name", "UK_Status", "Diet"]],
         on="Sci_Name",
         how="left",
     )
-    return data.drop(columns="UK_Common_Name")
+    # The merge turns the key back into plain Python objects; store it compactly again.
+    # (UK_Status, Diet and season already use pandas' compact default text type.)
+    data["Sci_Name"] = data["Sci_Name"].astype("string[pyarrow]")
+    return data
 
 
 @st.cache_data(max_entries=2, show_spinner=False)
@@ -1556,7 +1582,13 @@ def load_detection_rows(
         f"FROM detections{where_sql}"
     )
     with sqlite_connection(db_path) as conn:
-        data = pd.read_sql_query(query, conn, params=params)
+        # Read in chunks and shrink each one straight away, so the full table never
+        # exists as bulky Python objects all at once (keeps the peak memory down).
+        chunks = [compact_detection_chunk(chunk) for chunk in
+                  pd.read_sql_query(query, conn, params=params, chunksize=50_000)]
+        if not chunks:
+            chunks = [compact_detection_chunk(pd.read_sql_query(query + " LIMIT 0", conn, params=params))]
+    data = pd.concat(chunks, ignore_index=True)
     if detection_filter != "all" and len(data):
         keys = data["Com_Name"].astype(str) + "|" + data["Date"].astype(str)
         one_off = keys.isin(one_off_species_days(db_path, db_mtime_ns, db_size))
@@ -1828,11 +1860,11 @@ def format_period_label(start_date, end_date):
 
 def filter_date_window(data, start_date, end_date):
     if start_date is None or end_date is None or len(data) == 0:
-        return data.iloc[0:0].copy()
+        return data.iloc[0:0].copy(deep=False)
     return data[
         (data["timestamp"].dt.date >= start_date) &
         (data["timestamp"].dt.date <= end_date)
-    ].copy()
+    ].copy(deep=False)
 
 
 @st.cache_data
@@ -1849,7 +1881,7 @@ def prepare_news_df(data):
     prepared_columns = {"date", "hour", "year", "month_num", "doy"}
     if prepared_columns.issubset(data.columns) and data["timestamp"].notna().all():
         return data
-    news_df = data.dropna(subset=["timestamp"]).copy()
+    news_df = data.dropna(subset=["timestamp"]).copy(deep=False)
     if len(news_df) == 0:
         return news_df
     news_df["date"] = news_df["timestamp"].dt.date
@@ -1961,15 +1993,15 @@ def matching_events(species, events, trigger=None, months=None):
 
 def comparison_window(all_news, current_news, start_date, end_date, prefer_same_month=True):
     if len(all_news) == 0:
-        return all_news.iloc[0:0].copy()
+        return all_news.iloc[0:0].copy(deep=False)
 
     period_days = (end_date - start_date).days + 1
     not_current = ~((all_news["date"] >= start_date) & (all_news["date"] <= end_date))
-    comparison = all_news[not_current].copy()
+    comparison = all_news[not_current].copy(deep=False)
 
     if prefer_same_month and len(current_news):
         months = set(current_news["month_num"].dropna().astype(int).unique().tolist())
-        same_month = comparison[comparison["month_num"].isin(months)].copy()
+        same_month = comparison[comparison["month_num"].isin(months)].copy(deep=False)
         if same_month["date"].nunique() >= max(7, period_days):
             return same_month
 
@@ -1980,7 +2012,7 @@ def expected_count_for_period(all_news, current_news, start_date, end_date, filt
     period_days = (end_date - start_date).days + 1
     comp = comparison_window(all_news, current_news, start_date, end_date)
     if filter_mask is not None and len(comp):
-        comp = comp[filter_mask(comp)].copy()
+        comp = comp[filter_mask(comp)].copy(deep=False)
     comp_days = comp["date"].nunique()
     if comp_days == 0:
         return None
@@ -2133,7 +2165,7 @@ def add_arrival_insights(all_news, current_news, start_date, end_date, events, i
         return
 
     year = end_date.year
-    year_df = all_news[all_news["year"] == year].copy()
+    year_df = all_news[all_news["year"] == year].copy(deep=False)
     if len(year_df) == 0:
         return
 
@@ -2146,7 +2178,7 @@ def add_arrival_insights(all_news, current_news, start_date, end_date, events, i
     arrivals = first_seen[
         (first_seen["First_Date"] >= start_date) &
         (first_seen["First_Date"] <= end_date)
-    ].copy()
+    ].copy(deep=False)
 
     if len(arrivals) == 0:
         return
@@ -2221,12 +2253,12 @@ def add_species_change_insights(all_news, current_news, start_date, end_date, ev
     comparison = all_news[
         ~((all_news["date"] >= start_date) & (all_news["date"] <= end_date)) &
         (all_news["month_num"].isin(months))
-    ].copy()
+    ].copy(deep=False)
     comparison_days = comparison["date"].nunique()
     if comparison_days < max(7, period_days):
         comparison = all_news[
             ~((all_news["date"] >= start_date) & (all_news["date"] <= end_date))
-        ].copy()
+        ].copy(deep=False)
         comparison_days = comparison["date"].nunique()
     if comparison_days == 0:
         return
@@ -2289,11 +2321,11 @@ def add_event_ytd_insights(all_news, end_date, events, insights):
         current_year = all_news[
             (all_news["date"] >= year_start) &
             (all_news["date"] <= end_date)
-        ].copy()
+        ].copy(deep=False)
         prev_year_df = all_news[
             (all_news["date"] >= prev_start) &
             (all_news["date"] <= prev_end)
-        ].copy()
+        ].copy(deep=False)
 
         current_count = int(event_species_mask(current_year, event).sum())
         previous_count = int(event_species_mask(prev_year_df, event).sum())
@@ -2320,12 +2352,12 @@ def add_dawn_chorus_insights(all_news, current_news, start_date, end_date, weath
 
     period_days = (end_date - start_date).days + 1
     dawn_chart = {"type": "hourly_activity", "highlight_hours": list(range(3, 11))}
-    dawn = current_news[(current_news["hour"] >= 3) & (current_news["hour"] <= 10)].copy()
+    dawn = current_news[(current_news["hour"] >= 3) & (current_news["hour"] <= 10)].copy(deep=False)
     if len(dawn) == 0:
         return
 
     comp = comparison_window(all_news, current_news, start_date, end_date)
-    comp_dawn = comp[(comp["hour"] >= 3) & (comp["hour"] <= 10)].copy()
+    comp_dawn = comp[(comp["hour"] >= 3) & (comp["hour"] <= 10)].copy(deep=False)
     comp_days = comp["date"].nunique()
     expected = (len(comp_dawn) / comp_days) * period_days if comp_days else None
 
@@ -2415,8 +2447,8 @@ def add_expected_arrival_insights(all_news, current_news, start_date, end_date, 
     current_year = all_news[
         (all_news["year"] == year) &
         (all_news["date"] <= end_date)
-    ].copy()
-    previous_years = all_news[all_news["year"] < year].copy()
+    ].copy(deep=False)
+    previous_years = all_news[all_news["year"] < year].copy(deep=False)
     if len(previous_years) == 0:
         return
 
@@ -2444,7 +2476,7 @@ def add_expected_arrival_insights(all_news, current_news, start_date, end_date, 
         (expected["prev_count"] >= 10) &
         (expected["median_doy"] <= current_doy - 14) &
         (~expected["Com_Name"].isin(current_seen))
-    ].copy()
+    ].copy(deep=False)
 
     if len(expected) == 0:
         return
@@ -2470,7 +2502,7 @@ def add_absence_comeback_insights(all_news, current_news, start_date, end_date, 
 
     period_days = (end_date - start_date).days + 1
     current_counts = current_news["Com_Name"].value_counts()
-    before = all_news[all_news["date"] < start_date].copy()
+    before = all_news[all_news["date"] < start_date].copy(deep=False)
 
     comebacks = []
     for species, count in current_counts.items():
@@ -2495,7 +2527,7 @@ def add_absence_comeback_insights(all_news, current_news, start_date, end_date, 
 
     lookback_days = max(30, period_days * 3)
     recent_start = start_date - datetime.timedelta(days=lookback_days)
-    recent = all_news[(all_news["date"] >= recent_start) & (all_news["date"] < start_date)].copy()
+    recent = all_news[(all_news["date"] >= recent_start) & (all_news["date"] < start_date)].copy(deep=False)
     if len(recent) == 0:
         return
 
@@ -2559,7 +2591,7 @@ def add_community_mix_insights(all_news, current_news, start_date, end_date, ins
 
     historical = all_news[
         ~((all_news["date"] >= start_date) & (all_news["date"] <= end_date))
-    ].copy()
+    ].copy(deep=False)
     if total >= 25 and len(historical):
         current_season = news_season_from_month(end_date.month)
         current_counts = current_news["Com_Name"].value_counts()
@@ -2813,19 +2845,6 @@ def add_data_quality_insights(all_news, current_news, start_date, end_date, insi
                 f"{', '.join(missing[:3])}{' and others' if len(missing) > 3 else ''}.",
             )
 
-        rare_statuses = ["Rare vagrant", "Scarce visitor"]
-        rare_rows = current_news[current_news["UK_Status"].isin(rare_statuses)].copy()
-        if len(rare_rows):
-            low_conf_rare = rare_rows[rare_rows["Confidence"] <= 0.75] if "Confidence" in rare_rows.columns else rare_rows.iloc[0:0]
-            top_rare = rare_rows["Com_Name"].value_counts().head(3).index.tolist()
-            if len(low_conf_rare) or len(rare_rows) >= 3:
-                add_insight(
-                    insights,
-                    82,
-                    "Data quality",
-                    "Unusual detections may need review",
-                    f"{len(rare_rows):,} scarce or rare detections: {', '.join(top_rare)}.",
-                )
 
     if "Confidence" in current_news.columns and current_news["Confidence"].notna().any():
         period_days = (end_date - start_date).days + 1
@@ -2852,7 +2871,7 @@ def add_garden_event_watch_insights(all_news, current_news, end_date, events, in
     year_df = all_news[
         (all_news["year"] == year) &
         (all_news["date"] <= end_date)
-    ].copy()
+    ].copy(deep=False)
     for event in events:
         event_months = set(event.get("months", []))
         if event_months and month not in event_months:
@@ -3938,7 +3957,7 @@ if page == "Garden News":
                     st.session_state["daily_overview_date"] = daily_available_dates[current_idx + 1]
                     st.rerun()
 
-        daily_view = daily_period_filtered.dropna(subset=["timestamp"]).copy()
+        daily_view = daily_period_filtered.dropna(subset=["timestamp"]).copy(deep=False)
         daily_view["hour"] = daily_view["timestamp"].dt.hour
 
         if len(daily_view) == 0:
@@ -4246,7 +4265,7 @@ if page == "Garden News":
 
 # ── Trends ──────────────────────────────────────────────────────────────────
 elif page == "Trends":
-    tr_df = filtered.dropna(subset=["timestamp"]).copy()
+    tr_df = filtered.dropna(subset=["timestamp"]).copy(deep=False)
     if tr_df.empty:
         st.info("No detections match the current filters.")
     else:
@@ -4784,14 +4803,14 @@ elif page == "Daily Rhythms":
         with dc_c2:
             dc_time_mode = st.radio("Time format", ["Local (GMT/BST)", "UTC"], horizontal=True, key="dc_time_mode")
 
-        dc_df = filtered.dropna(subset=["timestamp"]).copy()
+        dc_df = filtered.dropna(subset=["timestamp"]).copy(deep=False)
         dc_df = dc_df[(dc_df["hour"] >= 3) & (dc_df["hour"] <= 10)]
 
         if len(dc_df) == 0:
             st.info("No detections in the dawn window (03:00-10:00) for current filters.")
         else:
             top_dawn = dc_df["Com_Name"].value_counts().head(dc_topn).index.tolist()
-            dc_df = dc_df[dc_df["Com_Name"].isin(top_dawn)].copy()
+            dc_df = dc_df[dc_df["Com_Name"].isin(top_dawn)].copy(deep=False)
             dc_df["date"] = dc_df["timestamp"].dt.date
 
             # Open-Meteo sunrise is in GMT (smooth). Detections are in local time.
@@ -4831,7 +4850,7 @@ elif page == "Daily Rhythms":
             w_end = dc_df["timestamp"].max().strftime("%Y-%m-%d")
             _, sunrise_daily = fetch_weather(w_lat, w_lon, w_start, w_end)
             if sunrise_daily is not None and "sunrise" in sunrise_daily.columns:
-                sunrise_daily = sunrise_daily.copy()
+                sunrise_daily = sunrise_daily.copy(deep=False)
                 sr = sunrise_daily["sunrise_utc" if use_utc else "sunrise_local"]
                 sunrise_daily["sunrise_hour"] = sr.dt.hour + sr.dt.minute / 60.0
                 fig.add_scatter(
@@ -4847,8 +4866,8 @@ elif page == "Daily Rhythms":
         # ── First Detection vs Sunrise ──
         st.subheader("First Detection vs Sunrise")
 
-        fds_df = filtered.dropna(subset=["timestamp"]).copy()
-        fds_df = fds_df[(fds_df["hour"] >= 3) & (fds_df["hour"] <= 10)].copy()
+        fds_df = filtered.dropna(subset=["timestamp"]).copy(deep=False)
+        fds_df = fds_df[(fds_df["hour"] >= 3) & (fds_df["hour"] <= 10)].copy(deep=False)
 
         if len(fds_df) == 0:
             st.info("No dawn detections (03:00-10:00) in the current filters.")
@@ -4880,7 +4899,7 @@ elif page == "Daily Rhythms":
             fds_weather_hourly, fds_weather_daily = fetch_weather(fds_lat, fds_lon, fds_start, fds_end)
 
             if fds_weather_daily is not None and "sunrise" in fds_weather_daily.columns:
-                sunrise_df = fds_weather_daily[["date", "sunrise"]].copy()
+                sunrise_df = fds_weather_daily[["date", "sunrise"]].copy(deep=False)
                 _sr = fds_weather_daily["sunrise_utc" if fds_utc else "sunrise_local"]
                 sunrise_df["sunrise_hour"] = _sr.dt.hour + _sr.dt.minute / 60.0
 
@@ -4947,7 +4966,7 @@ elif page == "Daily Rhythms":
                 st.info("Could not fetch sunrise data.")
 
     else:
-        w_df = filtered.dropna(subset=["timestamp"]).copy()
+        w_df = filtered.dropna(subset=["timestamp"]).copy(deep=False)
         weather_hourly = weather_daily = None
         if not w_df.empty:
             weather_hourly, weather_daily = fetch_weather(
@@ -5098,7 +5117,7 @@ elif page == "Data Quality":
     dq_view = page_tabs("dataquality", {
         "Calibrate": ("🎯", "Measure each species' accuracy by listening to a random sample"),
         "Accuracy": ("📊", "Measured accuracy and rules per species"),
-        "Checks": ("🔍", "Confidence charts and likely misidentifications"),
+        "Checks": ("🔍", "Recorder uptime, one-off detections and confidence"),
         "Edit species": ("✏️", "Set UK status and diet for species"),
         "Methods": ("📖", "How every figure is worked out, with sources"),
     })
@@ -5136,7 +5155,7 @@ elif page == "Data Quality":
                      "One species: work through a single species' clips.",
             )
             if calib_mode == "Newest first":
-                waiting = cal[cal["answer"].isna()].copy()
+                waiting = cal[cal["answer"].isna()].copy(deep=False)
                 # Newest night first; within a night a stable shuffle, so species are mixed
                 # but the order doesn't change between visits.
                 waiting["_order"] = [random.Random(k).random() for k in waiting["key"]]
@@ -5430,7 +5449,7 @@ elif page == "Data Quality":
         cd_topn = st.slider("Top N species", 5, 30, 20, key="cd_topn")
         cd_box = st.checkbox("Overlay box plot", value=True, key="cd_box")
 
-        cd_df = filtered.dropna(subset=["Confidence"]).copy()
+        cd_df = filtered.dropna(subset=["Confidence"]).copy(deep=False)
 
         if len(cd_df) == 0:
             st.info("No confidence data available.")
@@ -5438,7 +5457,7 @@ elif page == "Data Quality":
             # Sort species by median confidence
             medians = cd_df.groupby("Com_Name")["Confidence"].median().sort_values()
             top_cd = medians.tail(cd_topn).index.tolist()
-            cd_df = cd_df[cd_df["Com_Name"].isin(top_cd)].copy()
+            cd_df = cd_df[cd_df["Com_Name"].isin(top_cd)].copy(deep=False)
             # Reorder by median
             species_order = medians.loc[medians.index.isin(top_cd)].index.tolist()
 
@@ -5461,102 +5480,6 @@ elif page == "Data Quality":
             fig.update_layout(showlegend=False, height=max(400, len(species_order) * 28))
             st.plotly_chart(style_fig(fig), width="stretch")
 
-        st.divider()
-
-        # ── False Positive Candidates ──
-        st.subheader("False Positive Candidates")
-
-        fp_thresh = st.slider("Confidence threshold", 0.0, 1.0, 0.7, key="fp_thresh")
-        all_statuses = sorted(filtered["UK_Status"].dropna().unique())
-        fp_default = [s for s in ["Rare vagrant", "Scarce visitor"] if s in all_statuses]
-        fp_statuses = st.multiselect(
-            "UK statuses to flag", all_statuses,
-            default=fp_default, key="fp_statuses",
-        )
-
-        fp_df = filtered[filtered["Confidence"] <= fp_thresh].copy()
-        if fp_statuses:
-            fp_df = fp_df[fp_df["UK_Status"].isin(fp_statuses)].copy()
-
-        if len(fp_df) == 0:
-            st.info("No false positive candidates for current filters.")
-        else:
-            fp_left, fp_right = st.columns(2, gap="large")
-
-            with fp_left:
-                cmap = status_color_map(fp_df["UK_Status"].unique())
-                fig = px.scatter(
-                    fp_df, x="Confidence", y="Com_Name",
-                    color="UK_Status",
-                    title="Low-Confidence Detections",
-                    labels={"Confidence": "Confidence", "Com_Name": "Species", "UK_Status": "UK Status"},
-                    color_discrete_map=cmap,
-                )
-                fig.update_traces(marker=dict(size=6, opacity=0.7))
-                st.plotly_chart(style_fig(fig), width="stretch")
-
-            with fp_right:
-                summary = (
-                    fp_df.groupby(["Com_Name", "UK_Status"])
-                    .agg(Count=("Confidence", "size"), Avg_Confidence=("Confidence", "mean"))
-                    .reset_index()
-                    .sort_values("Avg_Confidence")
-                    .rename(columns={"Com_Name": "Species", "UK_Status": "Status",
-                                     "Avg_Confidence": "Avg Confidence"})
-                )
-                summary["Avg Confidence"] = summary["Avg Confidence"].round(3)
-                st.dataframe(summary, hide_index=True)
-
-        st.divider()
-
-        # ── Review Recording: Top Species to Check + Confidence by Hour ──
-        st.subheader("Species without a UK status")
-
-        if len(review_df) == 0:
-            st.info("Every species in the current filter has a UK status.")
-        else:
-            top_review = (
-                review_df["Sci_Name"]
-                .value_counts()
-                .head(20)
-                .reset_index()
-            )
-            top_review.columns = ["Sci_Name", "Count"]
-            top_review = top_review.sort_values("Count", ascending=True)
-
-            fig = px.bar(
-                top_review,
-                x="Count", y="Sci_Name", orientation="h",
-                title="Top 20 Latin Names Needing Review",
-                color="Count",
-                color_continuous_scale=[[0, "#c4a07a"], [1, "#7a5c3d"]],
-                labels={"Count": "Detections", "Sci_Name": ""},
-            )
-            fig.update_coloraxes(showscale=False)
-            fig.update_traces(marker_line_width=0)
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-            st.subheader("Species without a UK status: confidence by hour")
-
-            conf_hour = (
-                review_df.groupby("hour")["Confidence"]
-                .mean()
-                .reset_index(name="Avg_Confidence")
-            )
-            fig = px.line(
-                conf_hour,
-                x="hour", y="Avg_Confidence",
-                markers=True,
-                title="Average confidence by hour",
-                labels={"hour": "Hour of day", "Avg_Confidence": "Avg confidence"},
-            )
-            fig.update_traces(
-                line=dict(color=TERTIARY, width=2),
-                marker=dict(size=5, color=TERTIARY),
-            )
-            fig.update_layout(xaxis=dict(dtick=1))
-            st.plotly_chart(style_fig(fig), width="stretch")
-
     elif dq_view == "Methods":
         try:
             methods_text = METHODS_PATH.read_text(encoding="utf-8")
@@ -5572,6 +5495,17 @@ elif page == "Data Quality":
     else:
         # ── Give new species a UK status ──
         st.subheader("Give new species a UK status")
+        st.caption("Species BirdNET has recorded that aren't in the UK status list yet. Status is used to group "
+                   "and colour species on the charts; it never hides a detection on its own.")
+        if len(review_df):
+            todo = (review_df.dropna(subset=["timestamp"]).groupby(["Com_Name", "Sci_Name"])
+                    .agg(Detections=("timestamp", "size"), First=("timestamp", "min"), Last=("timestamp", "max"))
+                    .sort_values("Detections", ascending=False).reset_index())
+            todo["First"] = todo["First"].dt.strftime("%d %b %Y")
+            todo["Last"] = todo["Last"].dt.strftime("%d %b %Y")
+            st.dataframe(todo.rename(columns={"Com_Name": "Species", "Sci_Name": "Latin name",
+                                              "First": "First heard", "Last": "Last heard"}),
+                         hide_index=True, width="stretch")
 
         has_token = github_token() is not None
 
@@ -5642,7 +5576,7 @@ elif page == "Data Quality":
 
 # ── Species ─────────────────────────────────────────────────────────────────
 elif page == "Species":
-    sp_all = filtered.dropna(subset=["timestamp"]).copy()
+    sp_all = filtered.dropna(subset=["timestamp"]).copy(deep=False)
     if sp_all.empty:
         st.info("No species available for the current filters.")
     else:
@@ -5942,7 +5876,7 @@ elif page == "Species":
             # Filter to species with enough detections
             nmds_det_counts = filtered["Com_Name"].value_counts()
             nmds_valid_species = nmds_det_counts[nmds_det_counts >= nmds_min_det].index.tolist()
-            nmds_df = filtered[filtered["Com_Name"].isin(nmds_valid_species)].copy()
+            nmds_df = filtered[filtered["Com_Name"].isin(nmds_valid_species)].copy(deep=False)
 
             if len(nmds_valid_species) < 5:
                 st.warning(
@@ -5950,7 +5884,7 @@ elif page == "Species":
                     "At least 5 are needed for this chart. Try lowering the threshold or broadening filters."
                 )
             else:
-                nmds_ts = nmds_df.dropna(subset=["timestamp"]).copy()
+                nmds_ts = nmds_df.dropna(subset=["timestamp"]).copy(deep=False)
 
                 # Build pivot table based on chosen matrix
                 _season_map = {1: "Winter", 2: "Winter", 3: "Spring", 4: "Spring", 5: "Spring",
@@ -6137,13 +6071,13 @@ elif page == "Species":
             co_unit = co2.radio("Together means in the same", ["Hour", "Day"], horizontal=True, key="co_unit",
                                 help="Common garden birds are recorded almost every day, so 'Hour' shows more contrast.")
 
-            co_df = filtered.dropna(subset=["timestamp"]).copy()
+            co_df = filtered.dropna(subset=["timestamp"]).copy(deep=False)
 
             if len(co_df) == 0:
                 st.info("No data available for co-occurrence analysis.")
             else:
                 top_co = co_df["Com_Name"].value_counts().head(co_topn).index.tolist()
-                co_df = co_df[co_df["Com_Name"].isin(top_co)].copy()
+                co_df = co_df[co_df["Com_Name"].isin(top_co)].copy(deep=False)
 
                 if co_unit == "Day":
                     co_df["unit"] = co_df["timestamp"].dt.date.astype(str)
@@ -6312,7 +6246,7 @@ elif page == "Nearby Sightings":
                 m3.metric("Also in your garden", garden_overlap)
                 m4.metric("Most reported", most_reported)
 
-                display_df = table_df[["species", "sci_name", "observed_on", "place_guess", "Seen in garden", "uri"]].copy()
+                display_df = table_df[["species", "sci_name", "observed_on", "place_guess", "Seen in garden", "uri"]].copy(deep=False)
                 display_df.columns = ["Species", "Scientific name", "Date", "Location", "Seen in garden", "iNat link"]
                 display_df = display_df.sort_values("Date", ascending=False).reset_index(drop=True)
 
@@ -6349,10 +6283,10 @@ elif page == "\U0001f382":
         bday_year_sel = st.selectbox("Year", bday_year_opts, index=0, key="bday_year")
 
         if bday_year_sel == "All years":
-            bday = bday_all.copy()
+            bday = bday_all.copy(deep=False)
             bday_year_label = "All Years"
         else:
-            bday = bday_all[bday_all["timestamp"].dt.year == int(bday_year_sel)].copy()
+            bday = bday_all[bday_all["timestamp"].dt.year == int(bday_year_sel)].copy(deep=False)
             bday_year_label = bday_year_sel
 
         # KPI metrics
@@ -6391,7 +6325,7 @@ elif page == "\U0001f382":
 
         if bday_show_species:
             bday_top = bday["Com_Name"].value_counts().head(20).index.tolist()
-            bday_tod = bday[bday["Com_Name"].isin(bday_top)].copy()
+            bday_tod = bday[bday["Com_Name"].isin(bday_top)].copy(deep=False)
             bday_sp_hour = bday_tod.groupby(["hour", "Com_Name"]).size().reset_index(name="Count")
             bday_sp_cmap = {
                 sp: NATURE_PALETTE[i % len(NATURE_PALETTE)]
@@ -6449,3 +6383,12 @@ elif page == "\U0001f382":
         rarest_sp = rarest[rarest == rarest.min()]
         rarest_label = rarest_sp.index[0] if len(rarest_sp) == 1 else f"{rarest_sp.index[0]} (+{len(rarest_sp)-1} more)"
         f3.metric("Rarest Birthday Visitor", rarest_label, delta=f"{rarest.min()} detection(s)", delta_color="off")
+
+
+# Hand memory that pandas has freed back to the operating system. On Linux (Streamlit
+# Cloud) glibc otherwise keeps it reserved, so the app's footprint only ever grows.
+try:
+    import ctypes
+    ctypes.CDLL("libc.so.6").malloc_trim(0)
+except (OSError, AttributeError):
+    pass  # not Linux/glibc (e.g. a Mac), nothing to do
