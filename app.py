@@ -2467,15 +2467,16 @@ def add_data_quality_insights(all_news, current_news, start_date, end_date, insi
         return
 
     if "UK_Status" in current_news.columns:
-        review_statuses = ["Review Recording", "False Positive"]
-        review_rows = current_news[current_news["UK_Status"].isin(review_statuses)]
+        review_rows = current_news[current_news["UK_Status"] == "Review Recording"]
         if len(review_rows) >= 5:
+            missing = review_rows["Com_Name"].value_counts().index.tolist()
             add_insight(
                 insights,
-                86,
+                60,
                 "Data quality",
-                "Several detections need review",
-                f"{len(review_rows):,} detections are marked as Review Recording or False Positive in this period.",
+                "Some species need a UK status",
+                f"{len(review_rows):,} detections this period are of species not yet in the status list: "
+                f"{', '.join(missing[:3])}{' and others' if len(missing) > 3 else ''}.",
             )
 
         rare_statuses = ["Rare vagrant", "Scarce visitor"]
@@ -3124,7 +3125,6 @@ active_bird_filters = sum([
     bool(st.session_state.get("f_species")),
     bool(st.session_state.get("f_status")),
     st.session_state.get("f_min_conf", conf_floor) > conf_floor,
-    not st.session_state.get("f_exclude", True),
     not st.session_state.get("f_one_offs", True),
 ])
 with st.sidebar.expander(
@@ -3159,14 +3159,11 @@ with st.sidebar.expander(
             "They're listed, with recordings, on Data Quality → Checks."
         ),
     )
-    exclude_review = st.checkbox(
-        "Hide unconfirmed and false-positive species", value=True, key="f_exclude",
-        help="Leaves out species still marked 'Review Recording', plus any marked 'False Positive' in the past.",
-    )
 
 selected_status_sci_names = sci_names_for_statuses(tuple(status_list))
-excluded_statuses = ("Review Recording", "False Positive") if exclude_review else ()
-filtered_status_sci_names = sci_names_for_statuses(tuple(status_list), excluded_statuses)
+# Species are never hidden because of their status; only the one-off rule and the
+# user's own species/status choices filter the data.
+filtered_status_sci_names = sci_names_for_statuses(tuple(status_list))
 
 query_common = {
     "min_conf": min_conf,
@@ -3864,8 +3861,6 @@ elif page == "Daily Rhythms":
         else:
             # Comparisons pick their own months/seasons, so ignore the sidebar's.
             tod_base = _filtered_pre_season_month.dropna(subset=["timestamp"])
-            if excluded_statuses:
-                tod_base = tod_base[~tod_base["UK_Status"].isin(excluded_statuses)]
         tod_top_species = tod_base["Com_Name"].value_counts().head(TOD_TOP_N).index.tolist()
         tod_colors = {sp: NATURE_PALETTE[i % len(NATURE_PALETTE)] for i, sp in enumerate(tod_top_species)}
         tod_colors["Other species"] = "#c9c7bd"
@@ -4344,8 +4339,8 @@ elif page == "Data Quality":
     summary_row([
         ("Average confidence", f"{filtered['Confidence'].mean():.2f}" if len(filtered) else "—",
          "Average BirdNET confidence of the detections shown (current filters)."),
-        ("Species to review", f"{review_df['Sci_Name'].nunique():,}" if len(review_df) else "0",
-         "Species still marked 'Review Recording'. Confirm or reject them under Edit species."),
+        ("Species without a UK status", f"{review_df['Sci_Name'].nunique():,}" if len(review_df) else "0",
+         "Species missing from the status list. Give them a status under Edit species."),
         ("Species without a diet",
          f"{int((species_catalog['Diet'] == 'Unclassified').sum()):,}",
          "Species not yet given a diet category. Classify them under Edit species."),
@@ -4369,24 +4364,23 @@ elif page == "Data Quality":
             arrivals = recent_arrival_species(*db_signature)
             status_by_com = species_catalog.drop_duplicates("Com_Name").set_index("Com_Name")["UK_Status"].astype(str)
             flagged = set(status_by_com[status_by_com == "Review Recording"].index)
-            rejected_species = set(status_by_com[status_by_com == "False Positive"].index)
 
             f1, f2 = st.columns([1, 1.6])
             rv_threshold = f1.slider("Low confidence means below", 0.70, 0.95, 0.80, 0.01, key="rv_threshold")
-            reason_options = ["New arrivals", "Low confidence", "Flagged for review"]
+            reason_options = ["New arrivals", "Low confidence", "No UK status yet"]
             rv_reasons = f2.multiselect("Include", reason_options, default=reason_options, key="rv_reasons")
 
             def reasons_for(row):
                 found = []
                 if row.Com_Name in arrivals and "New arrivals" in rv_reasons:
                     found.append(f"🆕 New arrival ({arrivals[row.Com_Name].lower()})")
-                if row.Com_Name in flagged and "Flagged for review" in rv_reasons:
-                    found.append("🚩 Flagged for review")
+                if row.Com_Name in flagged and "No UK status yet" in rv_reasons:
+                    found.append("🚩 No UK status yet")
                 if row.Confidence < rv_threshold and "Low confidence" in rv_reasons:
                     found.append("📉 Low confidence")
                 return found
 
-            queue = rv_clips[~rv_clips["Com_Name"].isin(rejected_species)].copy()
+            queue = rv_clips.copy()
             queue["reasons"] = [reasons_for(r) for r in queue.itertuples()]
             queue = queue[queue["reasons"].str.len() > 0]
             queue["priority"] = queue["reasons"].map(
@@ -4595,10 +4589,10 @@ elif page == "Data Quality":
         st.divider()
 
         # ── Review Recording: Top Species to Check + Confidence by Hour ──
-        st.subheader("Review Recording: Top Species to Check")
+        st.subheader("Species without a UK status")
 
         if len(review_df) == 0:
-            st.info("No 'Review Recording' rows in the current filter.")
+            st.info("Every species in the current filter has a UK status.")
         else:
             top_review = (
                 review_df["Sci_Name"]
@@ -4621,7 +4615,7 @@ elif page == "Data Quality":
             fig.update_traces(marker_line_width=0)
             st.plotly_chart(style_fig(fig), width="stretch")
 
-            st.subheader("Review Recording: Confidence by Hour")
+            st.subheader("Species without a UK status: confidence by hour")
 
             conf_hour = (
                 review_df.groupby("hour")["Confidence"]
@@ -4632,7 +4626,7 @@ elif page == "Data Quality":
                 conf_hour,
                 x="hour", y="Avg_Confidence",
                 markers=True,
-                title="Average Confidence by Hour (Review Recording only)",
+                title="Average confidence by hour",
                 labels={"hour": "Hour of day", "Avg_Confidence": "Avg confidence"},
             )
             fig.update_traces(
@@ -4643,14 +4637,14 @@ elif page == "Data Quality":
             st.plotly_chart(style_fig(fig), width="stretch")
 
     else:
-        # ── Validate Review Recording species ──
-        st.subheader("Validate a 'Review Recording' Species")
+        # ── Give new species a UK status ──
+        st.subheader("Give new species a UK status")
 
         has_token = github_token() is not None
 
         if not has_token:
             st.info(
-                "To validate species from here, configure a `GITHUB_TOKEN` secret "
+                "To set species statuses from here, configure a `GITHUB_TOKEN` secret "
                 "with Contents write permission on the repo."
             )
         elif len(review_df) == 0:
