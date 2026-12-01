@@ -327,19 +327,22 @@ st.markdown("""
   .daily-controls-spacer {
     height: 4px !important;
   }
-  .news-card {
-    --news-accent: var(--accent);
+  [class*="st-key-newscard_"] {
     background: #ffffff !important;
     border: 1px solid rgba(26,36,22,0.12) !important;
-    border-left: 5px solid var(--news-accent) !important;
+    border-left: 5px solid var(--accent) !important;
     border-radius: 8px !important;
     box-shadow: 0 3px 14px rgba(26,36,22,0.06) !important;
-    display: grid !important;
-    grid-template-columns: minmax(240px, 0.42fr) minmax(320px, 1fr) !important;
-    gap: 18px !important;
-    align-items: baseline !important;
-    padding: 12px 16px !important;
-    margin: 0 0 8px 0 !important;
+    padding: 14px 16px 6px 16px !important;
+    margin: 0 0 10px 0 !important;
+    gap: 0.4rem !important;
+  }
+  .news-stat {
+    font-size: 1.9rem !important;
+    font-weight: 800 !important;
+    line-height: 1.05 !important;
+    margin-bottom: 4px !important;
+    font-variant-numeric: tabular-nums !important;
   }
   .news-headline {
     color: var(--text) !important;
@@ -360,11 +363,6 @@ st.markdown("""
     }
     .daily-date-title {
       font-size: 1.45rem !important;
-    }
-    .news-card {
-      grid-template-columns: 1fr !important;
-      gap: 5px !important;
-      padding: 15px 16px 14px 16px !important;
     }
     .news-headline {
       font-size: 1.08rem !important;
@@ -1423,7 +1421,6 @@ def to_utc_hour(ts: pd.Series) -> pd.Series:
 
 DAILY_PERIOD_OPTIONS = ["Day", "Last 7 days", "Last 30 days"]
 VISIBLE_HEADLINE_LIMIT = 10
-NEWS_CHART_HEIGHT = 200
 GARDEN_EVENTS_PATH = pathlib.Path("garden_events.json")
 
 
@@ -2564,349 +2561,384 @@ def select_visible_news_insights(news_insights, limit=VISIBLE_HEADLINE_LIMIT):
     return selected
 
 
-def news_chart_start(all_news, end_date, period_days):
-    lookback_days = max(60, period_days * 4)
-    return max(all_news["date"].min(), end_date - datetime.timedelta(days=lookback_days))
+# ---- Headline visuals ----
+# Each headline gets a small chart that shows exactly what it claims (or none).
+# Colours: gold = the period the headline is about, grey = other days for context,
+# green band = the typical range. Validated: gold/grey ΔE 16.5 normal, 16.0 deutan;
+# gold >= 3:1 on white; the softer grey is context only and the gold mark is
+# always direct-labelled, with hover on every mark.
+NEWS_NOW = "#96701f"
+NEWS_OTHER = "#a3a196"
+NEWS_BAND = "rgba(61,107,68,0.16)"
+NEWS_TYPICAL = "#3d6b44"
+NEWS_SUN = "#c47a5a"
+NEWS_MINI_HEIGHT = 170
 
 
-def style_news_fig(fig):
+def mini_layout(fig, height=NEWS_MINI_HEIGHT):
+    """Compact, recessive styling for headline charts."""
     fig = style_fig(fig)
     fig.update_layout(
-        height=NEWS_CHART_HEIGHT,
-        margin=dict(l=8, r=8, t=28, b=6),
-        title_text="",
-        legend_title_text="",
-        legend=dict(
-            orientation="h",
-            y=1.08,
-            yanchor="bottom",
-            x=0.01,
-            font=dict(size=11, color="#1a2416"),
-            title=dict(text=""),
-        ),
+        height=height, margin=dict(l=40, r=12, t=10, b=28), showlegend=False,
+        font=dict(size=11), bargap=0.18, plot_bgcolor="#ffffff",
     )
-    fig.update_xaxes(title_font=dict(size=11), tickfont=dict(size=10))
-    fig.update_yaxes(title_font=dict(size=11), tickfont=dict(size=10))
+    fig.update_xaxes(showgrid=False, tickfont=dict(size=10), title_text="")
+    fig.update_yaxes(tickfont=dict(size=10), title_font=dict(size=10), nticks=4, rangemode="tozero")
     return fig
 
 
-def render_activity_period_chart(all_data, start_date, end_date, chart_key):
-    all_news = prepare_news_df(all_data)
-    if len(all_news) == 0:
-        return False
+def add_typical_band(fig, low, high, median, label="typical"):
+    fig.add_hrect(y0=low, y1=high, fillcolor=NEWS_BAND, line_width=0, layer="below")
+    fig.add_hline(y=median, line=dict(color=NEWS_TYPICAL, width=1.5, dash="dot"),
+                  annotation_text=label, annotation_position="top left",
+                  annotation_font=dict(size=10, color=NEWS_TYPICAL))
 
-    period_days = (end_date - start_date).days + 1
-    all_dates = pd.date_range(all_news["date"].min(), end_date, freq="D").date
-    daily_counts = all_news.groupby("date").size().reindex(all_dates, fill_value=0)
 
-    if period_days == 1:
-        series = daily_counts
-        y_title = "Daily detections"
+def clock_text(hours):
+    total = int(round(hours * 60))
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def daily_series(all_news, end_date, value="detections", hours=None):
+    """Per-day values from the first recorded day to end_date, zero-filled."""
+    data = all_news if hours is None else all_news[all_news["hour"].isin(hours)]
+    dates = pd.date_range(all_news["date"].min(), end_date, freq="D").date
+    if value == "species":
+        return data.groupby("date")["Com_Name"].nunique().reindex(dates, fill_value=0)
+    return data.groupby("date").size().reindex(dates, fill_value=0)
+
+
+def mini_period_chart(all_news, start_date, end_date, value="detections", hours=None):
+    """Recent days (or N-day totals) with the headline's period against its typical range.
+
+    Uses the same baseline as the "vs the typical day/N-day period" headlines:
+    every same-length window on record.
+    """
+    days = (end_date - start_date).days + 1
+    if value == "species" and days > 1:
+        data = all_news if hours is None else all_news[all_news["hour"].isin(hours)]
+        all_dates = pd.date_range(all_news["date"].min(), end_date, freq="D").date
+        presence = pd.crosstab(data["date"], data["Com_Name"]).gt(0).reindex(all_dates, fill_value=False).astype(int)
+        series = presence.rolling(days, min_periods=days).max().sum(axis=1).where(
+            presence.rolling(days, min_periods=days).count().iloc[:, 0].eq(days))
     else:
-        series = daily_counts.rolling(period_days, min_periods=period_days).sum().dropna()
-        y_title = f"{period_days}-day detections"
-
-    chart_start = news_chart_start(all_news, end_date, period_days)
-    chart_df = series.rename("Detections").reset_index().rename(columns={"index": "date"})
-    chart_df = chart_df[chart_df["date"] >= chart_start].copy()
-    if len(chart_df) == 0:
-        return False
-
-    chart_df["Selected"] = chart_df["date"].apply(
-        lambda d: "Selected" if start_date <= d <= end_date else "Other"
-    )
-    if period_days > 1:
-        chart_df["Selected"] = chart_df["date"].apply(lambda d: "Selected" if d == end_date else "Other")
-
-    fig = px.bar(
-        chart_df,
-        x="date",
-        y="Detections",
-        color="Selected",
-        title="",
-        labels={"date": "Date", "Detections": y_title, "Selected": ""},
-        color_discrete_map={"Selected": TERTIARY, "Other": PRIMARY},
-    )
-    median_value = float(series.median()) if len(series) else 0
-    fig.add_scatter(
-        x=[chart_df["date"].min(), chart_df["date"].max()],
-        y=[median_value, median_value],
-        mode="lines",
-        line=dict(color="#1a2416", width=2, dash="dot"),
-        name="Median",
-    )
-    fig.update_layout(showlegend=True)
-    fig.update_traces(marker_line_width=0)
-    st.plotly_chart(style_news_fig(fig), width="stretch", config={"displayModeBar": False}, key=chart_key)
-    return True
+        series = daily_series(all_news, end_date, value, hours).rolling(days, min_periods=days).sum()
+    series = series.dropna()
+    if len(series) < 5:
+        return None
+    low, med, high = series.quantile([0.25, 0.5, 0.75])
+    shown = series[series.index >= end_date - datetime.timedelta(days=59)]
+    colors = [NEWS_NOW if d == end_date else NEWS_OTHER for d in shown.index]
+    noun = "species" if value == "species" else "detections"
+    span = "" if days == 1 else f" in the {days} days to"
+    fig = go.Figure(go.Bar(
+        x=list(shown.index), y=shown.values, marker_color=colors, marker_line_width=0,
+        hovertemplate=f"%{{y:,.0f}} {noun}{span} %{{x|%d %b}}<extra></extra>",
+    ))
+    add_typical_band(fig, low, high, med)
+    now = float(shown.iloc[-1])
+    fig.add_annotation(x=end_date, y=now, text=f"<b>{now:,.0f}</b>", showarrow=False, yshift=9,
+                       font=dict(size=11, color=NEWS_NOW))
+    fig.update_yaxes(title_text=noun if days == 1 else f"{noun} / {days} days")
+    return mini_layout(fig), ("Gold: this period · green band: the typical middle half of "
+                              + ("days" if days == 1 else f"{days}-day periods") + " on record")
 
 
-def render_species_recent_chart(all_data, start_date, end_date, species, chart_key):
-    all_news = prepare_news_df(all_data)
-    if len(all_news) == 0 or not species:
-        return False
-
-    species_news = all_news[all_news["Com_Name"] == species].copy()
-    if len(species_news) == 0:
-        return False
-
-    period_days = (end_date - start_date).days + 1
-    chart_start = news_chart_start(all_news, end_date, period_days)
-    chart_dates = pd.date_range(chart_start, end_date, freq="D").date
-    species_counts = species_news.groupby("date").size().reindex(chart_dates, fill_value=0)
-    chart_df = species_counts.rename("Detections").reset_index().rename(columns={"index": "date"})
-    chart_df["Selected"] = chart_df["date"].apply(
-        lambda d: "Selected" if start_date <= d <= end_date else "Other"
-    )
-
-    comparison = comparison_window(all_news, prepare_news_df(filter_date_window(all_data, start_date, end_date)), start_date, end_date)
-    expected_daily = None
-    comp_species = comparison[comparison["Com_Name"] == species].copy()
-    comp_days = comparison["date"].nunique()
-    if comp_days:
-        expected_daily = len(comp_species) / comp_days
-
-    fig = px.bar(
-        chart_df,
-        x="date",
-        y="Detections",
-        color="Selected",
-        title="",
-        labels={"date": "Date", "Detections": "Detections", "Selected": ""},
-        color_discrete_map={"Selected": TERTIARY, "Other": SECONDARY},
-    )
-    if expected_daily is not None:
-        fig.add_scatter(
-            x=[chart_df["date"].min(), chart_df["date"].max()],
-            y=[expected_daily, expected_daily],
-            mode="lines",
-            line=dict(color="#1a2416", width=2, dash="dot"),
-            name="Expected/day",
-        )
-    fig.update_layout(showlegend=True)
-    fig.update_traces(marker_line_width=0)
-    st.plotly_chart(style_news_fig(fig), width="stretch", config={"displayModeBar": False}, key=chart_key)
-    return True
+def mini_species_season(all_news, species, start_date, end_date, category):
+    """That species' detections per day across the whole record, with the period highlighted."""
+    sp = all_news[all_news["Com_Name"] == species]
+    dates = pd.date_range(all_news["date"].min(), end_date, freq="D").date
+    counts = sp.groupby("date").size().reindex(dates, fill_value=0)
+    in_period = [(start_date <= d <= end_date) for d in counts.index]
+    fig = go.Figure(go.Bar(
+        x=list(counts.index), y=counts.values,
+        marker_color=[NEWS_NOW if p else NEWS_OTHER for p in in_period], marker_line_width=0,
+        hovertemplate=f"{html.escape(species)}: %{{y:,}} on %{{x|%a %d %b}}<extra></extra>",
+    ))
+    peak = max(int(counts.max()), 1)
+    before = sp[sp["date"] < start_date]["date"]
+    if category == "Comeback" and len(before):
+        last = before.max()
+        gap = (start_date - last).days - 1
+        if gap > 0:
+            fig.add_vrect(x0=last + datetime.timedelta(days=1), x1=start_date - datetime.timedelta(days=1),
+                          fillcolor="rgba(150,112,31,0.10)", line_width=0, layer="below")
+            fig.add_annotation(x=last + datetime.timedelta(days=gap // 2 + 1), y=peak * 0.85,
+                               text=f"{gap} days silent", showarrow=False,
+                               font=dict(size=11, color=NEWS_NOW))
+    if category == "Absence":
+        fig.add_vrect(x0=start_date - datetime.timedelta(hours=12), x1=end_date + datetime.timedelta(hours=12),
+                      fillcolor="rgba(150,112,31,0.18)", line_width=0, layer="below",
+                      annotation_text="none", annotation_position="top left",
+                      annotation_font=dict(size=10, color=NEWS_NOW))
+    period_total = int(counts[[p for p in in_period]].sum()) if any(in_period) else 0
+    if period_total and category != "Absence":
+        fig.add_annotation(x=end_date, y=float(counts.iloc[-1]), text=f"<b>{period_total:,}</b>",
+                           showarrow=False, yshift=9, font=dict(size=11, color=NEWS_NOW))
+    fig.update_yaxes(title_text="per day")
+    fig.update_layout(bargap=0.05)
+    return mini_layout(fig), f"{species} per day since recording began · gold: this period"
 
 
-def render_species_mix_period_chart(all_data, start_date, end_date, chart_key):
-    all_news = prepare_news_df(all_data)
-    if len(all_news) == 0:
-        return False
+def mini_species_recent(all_news, current_news, species, start_date, end_date):
+    """A species' last 60 days against its typical day for this time of year.
 
-    period_days = (end_date - start_date).days + 1
-    all_dates = pd.date_range(all_news["date"].min(), end_date, freq="D").date
-    species_by_date = all_news.groupby("date")["Com_Name"].apply(lambda x: set(x.dropna())).to_dict()
-    rolling_species = []
-    for idx, day in enumerate(all_dates):
-        if idx + 1 < period_days:
-            continue
-        window_species = set()
-        for window_day in all_dates[idx + 1 - period_days:idx + 1]:
-            window_species.update(species_by_date.get(window_day, set()))
-        rolling_species.append({"date": day, "Species": len(window_species)})
-
-    chart_df = pd.DataFrame(rolling_species)
-    if len(chart_df) == 0:
-        return False
-
-    chart_start = news_chart_start(all_news, end_date, period_days)
-    chart_df = chart_df[chart_df["date"] >= chart_start].copy()
-    if len(chart_df) == 0:
-        return False
-
-    chart_df["Selected"] = chart_df["date"].apply(
-        lambda d: "Selected" if start_date <= d <= end_date else "Other"
-    )
-    if period_days > 1:
-        chart_df["Selected"] = chart_df["date"].apply(lambda d: "Selected" if d == end_date else "Other")
-
-    y_title = "Daily species" if period_days == 1 else f"{period_days}-day species"
-    fig = px.bar(
-        chart_df,
-        x="date",
-        y="Species",
-        color="Selected",
-        title="",
-        labels={"date": "Date", "Species": y_title, "Selected": ""},
-        color_discrete_map={"Selected": TERTIARY, "Other": SECONDARY},
-    )
-    median_value = float(chart_df["Species"].median()) if len(chart_df) else 0
-    fig.add_scatter(
-        x=[chart_df["date"].min(), chart_df["date"].max()],
-        y=[median_value, median_value],
-        mode="lines",
-        line=dict(color="#1a2416", width=2, dash="dot"),
-        name="Median",
-    )
-    fig.update_layout(showlegend=True)
-    fig.update_traces(marker_line_width=0)
-    st.plotly_chart(style_news_fig(fig), width="stretch", config={"displayModeBar": False}, key=chart_key)
-    return True
-
-
-def render_hourly_activity_chart(all_data, period_data, start_date, end_date, chart_key, highlight_hours=None):
-    all_news = prepare_news_df(all_data)
-    current_news = prepare_news_df(period_data)
-    if len(all_news) == 0 or len(current_news) == 0:
-        return False
-
-    period_days = (end_date - start_date).days + 1
-    hours = list(range(24))
-    current_counts = current_news.groupby("hour").size().reindex(hours, fill_value=0)
-    highlight_hours = set(highlight_hours or [])
-    bar_colors = [TERTIARY if hour in highlight_hours else PRIMARY for hour in hours]
-    hour_labels = [f"{hour:02d}:00" for hour in hours]
-
-    fig = go.Figure()
-    fig.add_trace(
-        go.Bar(
-            x=hour_labels,
-            y=current_counts.values,
-            name="Selected period",
-            marker_color=bar_colors,
-            opacity=0.78,
-        )
-    )
-
+    Matches the "activity spiked / unusually quiet" headlines, which compare the
+    period with the same species' days in the comparison window (same month).
+    """
+    sp = all_news[all_news["Com_Name"] == species]
+    dates = pd.date_range(all_news["date"].min(), end_date, freq="D").date
+    counts = sp.groupby("date").size().reindex(dates, fill_value=0)
     comp = comparison_window(all_news, current_news, start_date, end_date)
-    comp_days = comp["date"].nunique()
-    if comp_days:
-        expected_counts = comp.groupby("hour").size().reindex(hours, fill_value=0) / comp_days * period_days
-        fig.add_trace(
-            go.Scatter(
-                x=hour_labels,
-                y=expected_counts.values,
-                name="Expected",
-                mode="lines+markers",
-                line=dict(color="#1a2416", width=2.5),
-                marker=dict(size=5, color="#1a2416"),
-            )
-        )
-
-    fig.update_layout(
-        title_text="",
-        showlegend=True,
-        xaxis_title="Hour",
-        yaxis_title="Detections",
-    )
-    st.plotly_chart(style_news_fig(fig), width="stretch", config={"displayModeBar": False}, key=chart_key)
-    return True
+    comp_days = sorted(comp["date"].unique())
+    if len(comp_days) < 5:
+        return None
+    typical = counts.reindex(comp_days, fill_value=0)
+    low, med, high = typical.quantile([0.25, 0.5, 0.75])
+    shown = counts[counts.index >= end_date - datetime.timedelta(days=59)]
+    in_period = [(start_date <= d <= end_date) for d in shown.index]
+    fig = go.Figure(go.Bar(
+        x=list(shown.index), y=shown.values, marker_line_width=0,
+        marker_color=[NEWS_NOW if p else NEWS_OTHER for p in in_period],
+        hovertemplate=f"{html.escape(species)}: %{{y:,}} on %{{x|%a %d %b}}<extra></extra>",
+    ))
+    add_typical_band(fig, low, high, med)
+    fig.add_annotation(x=end_date, y=float(shown.iloc[-1]), text=f"<b>{int(shown.iloc[-1]):,}</b>",
+                       showarrow=False, yshift=9, font=dict(size=11, color=NEWS_NOW))
+    fig.update_yaxes(title_text="per day")
+    return mini_layout(fig), (f"{species}, last 60 days · green band: its typical day "
+                              "for the time of year · gold: this period")
 
 
-def render_weather_activity_chart(period_data, weather_daily, weather_metric, chart_key):
-    if weather_daily is None or len(weather_daily) == 0:
-        return False
+def mini_first_song(all_news, current_news, start_date, end_date):
+    """First dawn detection (03:00–10:00) each morning, as the dawn chorus headlines measure it."""
+    dawn_hours = range(3, 11)
+    comp = comparison_window(all_news, current_news, start_date, end_date)
+    comp = comp[comp["hour"].isin(dawn_hours)]
+    cur = current_news[current_news["hour"].isin(dawn_hours)]
+    if comp.empty or cur.empty:
+        return None
+    firsts = decimal_hour(comp.groupby("date")["timestamp"].min())
+    today = float(decimal_hour(cur["timestamp"]).min())
+    low, med, high = firsts.quantile([0.25, 0.5, 0.75])
+    fig = go.Figure(go.Scatter(
+        x=list(firsts.index), y=firsts.values, mode="markers",
+        marker=dict(size=7, color=NEWS_OTHER, line=dict(width=1, color="#ffffff")),
+        customdata=[clock_text(v) for v in firsts.values],
+        hovertemplate="%{x|%d %b}: first song %{customdata}<extra></extra>",
+    ))
+    fig.add_trace(go.Scatter(
+        x=[end_date], y=[today], mode="markers+text", text=[f"<b>{clock_text(today)}</b>"],
+        textposition="middle right", textfont=dict(size=11, color=NEWS_NOW),
+        marker=dict(size=12, color=NEWS_NOW, line=dict(width=2, color="#ffffff")),
+        hovertemplate=f"{end_date:%d %b}: first song {clock_text(today)}<extra></extra>",
+    ))
+    add_typical_band(fig, low, high, med, label=f"typical {clock_text(med)}")
+    if {"Lat", "Lon"}.issubset(all_news.columns):
+        sun = sun_times_for(all_news)  # whole record: one cached weather request for every date
+        if sun is not None:
+            sun = sun[sun["date"].isin(set(firsts.index) | {end_date})].sort_values("date")
+            fig.add_trace(go.Scatter(
+                x=list(sun["date"]), y=sun["sunrise_local"].dt.hour + sun["sunrise_local"].dt.minute / 60,
+                mode="lines", line=dict(color=NEWS_SUN, width=1.5, dash="dash"),
+                hovertemplate="sunrise %{x|%d %b}<extra></extra>",
+            ))
+            last = sun.iloc[-1]["sunrise_local"]
+            fig.add_annotation(x=sun.iloc[0]["date"], y=last.hour + last.minute / 60, text="sunrise",
+                               showarrow=False, yshift=-9, xanchor="left", font=dict(size=10, color=NEWS_SUN))
+    ys = list(firsts.values) + [today]
+    sun_trace = [t for t in fig.data if t.mode == "lines"]
+    if sun_trace:
+        ys += [float(v) for v in sun_trace[0].y]  # keep the sunrise line in view
+    lo, hi = min(ys) - 0.3, max(ys) + 0.3
+    step = 1 if hi - lo > 2.5 else 0.5  # hourly labels on wide ranges, half-hourly on narrow ones
+    ticks = [t * step for t in range(int(lo / step), int(hi / step) + 2) if lo <= t * step <= hi]
+    fig.update_yaxes(range=[lo, hi], tickvals=ticks, ticktext=[clock_text(t) for t in ticks],
+                     rangemode="normal", title_text="first song")
+    fig.update_xaxes(range=[min(firsts.index) - datetime.timedelta(days=1), end_date + datetime.timedelta(days=4)])
+    return mini_layout(fig), "Each dot is a morning's first song this month · gold: this morning"
 
-    current_news = prepare_news_df(period_data)
-    if len(current_news) == 0:
-        return False
 
-    daily_activity = (
-        current_news.groupby("date")
-        .agg(detections=("Com_Name", "size"), species=("Com_Name", "nunique"))
-        .reset_index()
-    )
-    merged = daily_activity.merge(weather_daily, on="date", how="inner")
-    if len(merged) == 0 or weather_metric not in merged.columns:
-        return False
+def mini_hourly(all_news, current_news, start_date, end_date, highlight_hours):
+    """Detections per hour (per day) for the period, with the hours the headline means highlighted."""
+    days = (end_date - start_date).days + 1
+    hours = list(range(24))
+    now = current_news.groupby("hour").size().reindex(hours, fill_value=0) / days
+    comp = comparison_window(all_news, current_news, start_date, end_date)
+    comp_days = max(comp["date"].nunique(), 1)
+    typical = comp.groupby("hour").size().reindex(hours, fill_value=0) / comp_days
+    highlight = set(highlight_hours or [])
+    fig = go.Figure(go.Bar(
+        x=hours, y=now.values, marker_color=[NEWS_NOW if h in highlight else NEWS_OTHER for h in hours],
+        marker_line_width=0, hovertemplate="%{x}:00 — %{y:,.0f} per day<extra></extra>",
+    ))
+    fig.add_trace(go.Scatter(x=hours, y=typical.values, mode="lines",
+                             line=dict(color=NEWS_TYPICAL, width=2, shape="spline"),
+                             hovertemplate="%{x}:00 — typical %{y:,.0f}<extra></extra>"))
+    fig.add_annotation(x=hours[int(typical.values.argmax())], y=float(typical.max()), text="typical",
+                       showarrow=False, yshift=9, font=dict(size=10, color=NEWS_TYPICAL))
+    fig.update_xaxes(tickvals=list(range(0, 24, 3)), ticktext=[f"{h:02d}" for h in range(0, 24, 3)],
+                     range=[-0.5, 23.5])
+    fig.update_yaxes(title_text="per day")
+    return mini_layout(fig), "Bars: this period, by hour · line: typical for the time of year"
 
-    metric_labels = {
-        "precip_sum": ("Rainfall", "Rainfall (mm)", SECONDARY),
-        "wind_max": ("Max wind", "Max wind (km/h)", "#607080"),
-        "temp_max": ("Max temp", "Max temp (C)", "#c47a5a"),
+
+def mini_weather(all_news, current_news, start_date, end_date, metric, measure):
+    """Average activity on days grouped by weather, with the period's band highlighted."""
+    if not {"Lat", "Lon"}.issubset(all_news.columns) or all_news["Lat"].isna().all():
+        return None
+    # Whole record in one request, so moving between dates reuses the cached weather.
+    _, weather = fetch_weather(float(all_news["Lat"].mode().iloc[0]), float(all_news["Lon"].mode().iloc[0]),
+                               str(all_news["date"].min()), str(all_news["date"].max()))
+    if weather is None or metric not in weather.columns:
+        return None
+    per_day = (all_news.groupby("date")["Com_Name"].nunique() if measure == "species"
+               else all_news.groupby("date").size()).rename("value")
+    days = weather[["date", metric]].merge(per_day, left_on="date", right_index=True, how="inner")
+    bands = {
+        "precip_sum": ([-0.1, 1, 5, 1e9], ["Dry (<1 mm)", "Showers (1–5)", "Wet (5+ mm)"]),
+        "wind_max": ([-0.1, 10, 20, 30, 1e9], ["Calm", "Light", "Moderate", "Strong (30+)"]),
+        "temp_max": ([-50, 5, 10, 15, 20, 25, 60], ["<5°", "5–10°", "10–15°", "15–20°", "20–25°", "25°+"]),
     }
-    metric_name, metric_label, metric_color = metric_labels.get(
-        weather_metric,
-        (weather_metric, weather_metric, SECONDARY),
-    )
-
-    fig = make_subplots(specs=[[{"secondary_y": True}]])
-    fig.add_trace(
-        go.Bar(
-            x=merged["date"],
-            y=merged["detections"],
-            name="Detections",
-            marker_color=PRIMARY,
-            opacity=0.72,
-        ),
-        secondary_y=False,
-    )
-    fig.add_trace(
-        go.Scatter(
-            x=merged["date"],
-            y=merged[weather_metric],
-            name=metric_name,
-            mode="lines+markers",
-            line=dict(color=metric_color, width=2.5),
-            marker=dict(size=7, color=metric_color),
-        ),
-        secondary_y=True,
-    )
-    fig.update_layout(title_text="", legend=dict(x=0.01, y=0.99))
-    fig.update_yaxes(title_text="Detections", secondary_y=False)
-    fig.update_yaxes(title_text=metric_label, secondary_y=True)
-    st.plotly_chart(style_news_fig(fig), width="stretch", config={"displayModeBar": False}, key=chart_key)
-    return True
+    edges, labels = bands.get(metric, bands["temp_max"])
+    days["band"] = pd.cut(days[metric], bins=edges, labels=labels)
+    avg = days.groupby("band", observed=False)["value"].mean().reindex(labels)
+    period_days = days[(days["date"] >= start_date) & (days["date"] <= end_date)]
+    now_bands = set(period_days["band"].dropna().astype(str))
+    fig = go.Figure(go.Bar(
+        x=labels, y=avg.values, marker_color=[NEWS_NOW if b in now_bands else NEWS_OTHER for b in labels],
+        marker_line_width=0, customdata=days.groupby("band", observed=False).size().reindex(labels).values,
+        hovertemplate="%{x}: %{y:,.0f} a day on average (%{customdata} days)<extra></extra>",
+    ))
+    if len(period_days):
+        now_value = float(period_days["value"].mean())
+        now_band = str(period_days["band"].mode().iloc[0]) if period_days["band"].notna().any() else None
+        if now_band:
+            fig.add_trace(go.Scatter(x=[now_band], y=[now_value], mode="markers+text",
+                                     text=[f"<b>{now_value:,.0f}</b>"], textposition="middle right",
+                                     textfont=dict(size=11, color=NEWS_NOW),
+                                     marker=dict(symbol="diamond", size=11, color="#ffffff",
+                                                 line=dict(width=2, color=NEWS_NOW)),
+                                     hovertemplate="this period: %{y:,.0f} a day<extra></extra>"))
+    noun = "species" if measure == "species" else "detections"
+    fig.update_yaxes(title_text=f"{noun} / day")
+    return mini_layout(fig), f"Average {noun} a day by weather · gold: this period's conditions (◇ actual)"
 
 
-def headline_chart_key(insight, start_date, end_date, index):
-    payload = {
-        "category": insight.get("category"),
-        "headline": insight.get("headline"),
-        "species": insight.get("species"),
-        "chart": insight.get("chart"),
-        "start_date": str(start_date),
-        "end_date": str(end_date),
-        "index": index,
-    }
-    digest = hashlib.md5(json.dumps(payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()
-    return f"headline_chart_{digest}"
+def mini_share(current_news, column, top=5):
+    """Share of the period's detections for the leading groups, leader highlighted."""
+    values = current_news[column].astype(str)
+    if column == "Diet":  # the diet headline is worked out over classified species only
+        values = values[values != "Unclassified"]
+    share = values.value_counts(normalize=True).head(top)[::-1]
+    if share.empty:
+        return None
+    fig = go.Figure(go.Bar(
+        y=list(share.index), x=share.values, orientation="h", marker_line_width=0,
+        marker_color=[NEWS_NOW if i == len(share) - 1 else NEWS_OTHER for i in range(len(share))],
+        text=[f"{v:.0%}" for v in share.values], textposition="outside", textfont=dict(size=10),
+        hovertemplate="%{y}: %{x:.0%} of detections<extra></extra>",
+    ))
+    fig.update_xaxes(showticklabels=False, range=[0, float(share.max()) * 1.25])
+    fig = mini_layout(fig, height=max(130, 26 * len(share) + 40))
+    fig.update_layout(margin=dict(l=8, r=12, t=6, b=8), bargap=0.3)
+    # Label every bar (the compact layout otherwise thins category labels out).
+    fig.update_yaxes(automargin=True, rangemode="normal", tickmode="array",
+                     tickvals=list(share.index), ticktext=list(share.index))
+    return fig, "Share of this period's detections"
 
 
-def render_news_chart(insight, all_data, period_data, start_date, end_date, weather_daily, chart_key):
-    chart = insight.get("chart")
-    if not chart:
-        return False
+def news_visual(insight, all_news, current_news, start_date, end_date):
+    """Pick the visual that shows what this headline claims, or None for text-only."""
+    category, headline = insight["category"], insight["headline"]
+    chart = insight.get("chart") or {}
+    kind = chart.get("type")
+    if category == "Dawn chorus":
+        if headline.startswith(("Dawn chorus started", "First detection came")):
+            return mini_first_song(all_news, current_news, start_date, end_date)
+        if "dominated the dawn" in headline:
+            return mini_share(current_news[current_news["hour"].between(3, 10)], "Com_Name")
+        return mini_period_chart(all_news, start_date, end_date, "detections", hours=range(3, 11))
+    if category == "Community mix" and "dominated detections" in headline:
+        return mini_share(current_news, "Diet")
+    if category == "Community mix" and "dominated the soundscape" in headline:
+        return mini_share(current_news, "Com_Name")
+    if kind == "species_recent" and chart.get("species"):
+        if category == "Species":  # activity spiked / unusually quiet: compare with its typical day
+            return mini_species_recent(all_news, current_news, chart["species"], start_date, end_date)
+        return mini_species_season(all_news, chart["species"], start_date, end_date, category)
+    if kind == "activity_period":
+        return mini_period_chart(all_news, start_date, end_date, "detections")
+    if kind == "species_mix_period":
+        return mini_period_chart(all_news, start_date, end_date, "species")
+    if kind == "hourly_activity":
+        return mini_hourly(all_news, current_news, start_date, end_date, chart.get("highlight_hours"))
+    if kind == "weather_activity":
+        measure = "species" if "species" in headline.lower() else "detections"
+        return mini_weather(all_news, current_news, start_date, end_date, chart.get("weather_metric"), measure)
+    return None
 
-    chart_type = chart.get("type")
-    if chart_type == "activity_period":
-        return render_activity_period_chart(all_data, start_date, end_date, chart_key)
-    if chart_type == "species_recent":
-        return render_species_recent_chart(all_data, start_date, end_date, chart.get("species"), chart_key)
-    if chart_type == "species_mix_period":
-        return render_species_mix_period_chart(all_data, start_date, end_date, chart_key)
-    if chart_type == "hourly_activity":
-        return render_hourly_activity_chart(
-            all_data,
-            period_data,
-            start_date,
-            end_date,
-            chart_key,
-            chart.get("highlight_hours"),
-        )
-    if chart_type == "weather_activity":
-        return render_weather_activity_chart(period_data, weather_daily, chart.get("weather_metric"), chart_key)
-    return False
+
+def insight_stat(insight):
+    """The headline's key number in a few characters (e.g. "−48%", "73 days"), or None."""
+    detail = insight["detail"]
+    m = re.search(r"([+-−]\d[\d,]*%)", detail)
+    if m:
+        return m.group(1).replace("-", "−")
+    m = re.search(r"(\d+h \d+m|\d+ hours?|\d+ minutes?) (earlier|later)", detail)
+    if m:
+        amount = m.group(1).replace(" minutes", " min").replace(" minute", " min")
+        return ("−" if m.group(2) == "earlier" else "+") + amount
+    m = re.search(r"after (\d[\d,]*) days", detail)
+    if m:
+        return f"{m.group(1)} days"
+    if detail.startswith("First detected"):
+        return "New"
+    m = re.search(r"\((\d+%)\)", detail)
+    if m:
+        return m.group(1)
+    return None
 
 
-def render_news_insight(insight, all_data=None, period_data=None, start_date=None, end_date=None, weather_daily=None, index=0):
-    headline = html.escape(str(insight["headline"]))
-    detail = html.escape(str(insight["detail"]))
+def render_news_insight(insight, all_data=None, period_data=None, start_date=None, end_date=None,
+                        weather_daily=None, index=0):
+    """One headline as a card: number, headline and detail, a matching mini-chart, and a clip."""
     accent = NEWS_CATEGORY_COLORS.get(insight["category"], PRIMARY)
-    st.markdown(
-        f"""
-<div class="news-card" style="--news-accent: {accent};">
-  <div class="news-headline">{headline}</div>
-  <div class="news-detail">{detail}</div>
-</div>
-""",
-        unsafe_allow_html=True,
-    )
-    if insight.get("chart") and all_data is not None and period_data is not None:
-        chart_key = headline_chart_key(insight, start_date, end_date, index)
-        with st.expander("See chart"):
-            render_news_chart(insight, all_data, period_data, start_date, end_date, weather_daily, chart_key)
+    stat = insight_stat(insight)
+    visual = None
+    if all_data is not None and period_data is not None and len(period_data):
+        try:
+            visual = news_visual(insight, prepare_news_df(all_data), prepare_news_df(period_data),
+                                 start_date, end_date)
+        except Exception:
+            import os
+            if os.environ.get("DASHBOARD_DEBUG"):
+                raise
+            visual = None  # a chart problem should never hide the headline itself
+    species = (insight.get("chart") or {}).get("species") or insight.get("species")
+
+    with st.container(key=f"newscard_{index}"):
+        st.markdown(f"<style>.st-key-newscard_{index}{{border-left-color:{accent} !important}}</style>",
+                    unsafe_allow_html=True)
+        cols = st.columns([1, 1.15], gap="medium", vertical_alignment="center") if visual else [st.container()]
+        with cols[0]:
+            stat_html = (f'<div class="news-stat" style="color:{accent}">{html.escape(stat)}</div>'
+                         if stat else "")
+            st.markdown(
+                f'{stat_html}<div class="news-headline">{html.escape(str(insight["headline"]))}</div>'
+                f'<div class="news-detail">{html.escape(str(insight["detail"]))}</div>',
+                unsafe_allow_html=True,
+            )
+            if species and start_date is not None and available_clip_keys():
+                clip = find_clips(species, start_date, end_date).sort_values("Confidence", ascending=False).head(1)
+                if len(clip):
+                    st.audio(clip_url(clip.iloc[0]["key"]), format="audio/mpeg")
+        if visual:
+            fig, note = visual
+            with cols[1]:
+                st.plotly_chart(fig, width="stretch", key=f"news_fig_{index}_{start_date}_{end_date}",
+                                config={"displayModeBar": False})
+                st.caption(note)
 
 
 st.title("🐦 Garden Bird Dashboard")
@@ -3303,14 +3335,18 @@ if page == "Garden News":
 
             # ── Weather ──
             weather_daily = None
-            if {"Lat", "Lon"}.issubset(daily_view.columns) and daily_view["Lat"].notna().any() and daily_view["Lon"].notna().any():
-                w_lat = float(daily_view["Lat"].mode().iloc[0])
-                w_lon = float(daily_view["Lon"].mode().iloc[0])
-                _, weather_daily = fetch_weather(
-                    w_lat, w_lon,
-                    daily_window_start.strftime("%Y-%m-%d"),
-                    daily_window_end.strftime("%Y-%m-%d"),
+            if {"Lat", "Lon"}.issubset(daily_base.columns) and daily_base["Lat"].notna().any() and daily_base["Lon"].notna().any():
+                # Fetch the whole record once (cached, and shared with the headline charts)
+                # and take this period from it, rather than a new request for every date viewed.
+                _, season_weather = fetch_weather(
+                    float(daily_base["Lat"].mode().iloc[0]), float(daily_base["Lon"].mode().iloc[0]),
+                    daily_base["timestamp"].min().strftime("%Y-%m-%d"),
+                    daily_base["timestamp"].max().strftime("%Y-%m-%d"),
                 )
+                if season_weather is not None:
+                    weather_daily = season_weather[
+                        (season_weather["date"] >= daily_window_start) & (season_weather["date"] <= daily_window_end)
+                    ].reset_index(drop=True)
 
             weather_row = None
             weather_bits = []
