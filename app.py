@@ -16,10 +16,7 @@ from plotly.subplots import make_subplots
 import requests
 import numpy as np
 import openpyxl
-from scipy.spatial.distance import pdist, squareform
-from sklearn.manifold import MDS
 from zoneinfo import ZoneInfo
-import pydeck as pdk
 import pyarrow as pa
 
 # pandas stores text with pyarrow, whose default memory pool keeps freed memory for
@@ -591,6 +588,10 @@ def assign_time_bucket(hour):
 
 @st.cache_data
 def compute_nmds(feature_matrix, species_list):
+    # Imported here, not at the top: scikit-learn alone adds ~70 MB to every page.
+    from scipy.spatial.distance import pdist, squareform
+    from sklearn.manifold import MDS
+
     dist = squareform(pdist(feature_matrix, metric="braycurtis"))
     mds = MDS(
         n_components=2,
@@ -708,13 +709,7 @@ def sync_remote_database(account_id, access_key_id, secret_access_key, bucket, o
 
     import boto3
 
-    s3 = boto3.client(
-        "s3",
-        endpoint_url=f"https://{account_id}.r2.cloudflarestorage.com",
-        aws_access_key_id=access_key_id,
-        aws_secret_access_key=secret_access_key,
-        region_name="auto",
-    )
+    s3 = r2_client(account_id, access_key_id, secret_access_key)
     etag_path = REMOTE_DB_PATH.with_suffix(".etag")
     remote_etag = s3.head_object(Bucket=bucket, Key=object_key)["ETag"]
     if REMOTE_DB_PATH.exists() and etag_path.exists() and etag_path.read_text() == remote_etag:
@@ -771,7 +766,15 @@ def safe_clip_name(file_name):
 
 
 @st.cache_resource
+@st.cache_resource(show_spinner=False)
 def r2_client(account_id, access_key_id, secret_access_key):
+    """One shared R2 connection for the whole app.
+
+    Creating a boto3 client loads Amazon's service definitions (tens of MB), and
+    clients made repeatedly aren't fully freed, so making a new one for every clip
+    or answer grew memory by ~100 MB per calibration answer until the app was killed.
+    boto3 clients are thread-safe, so one can be shared by every visitor.
+    """
     import boto3
 
     return boto3.client(
@@ -980,8 +983,11 @@ def spectrogram_from_audio(raw):
     import soundfile as sf
     from scipy import signal
 
-    audio, sr = sf.read(io.BytesIO(raw), dtype="float32", always_2d=True)
-    audio = audio.mean(axis=1)[: int(sr * SPEC_MAX_SECONDS)]
+    # Decode only the seconds that are drawn: a long reference recording decoded in
+    # full can briefly take tens to hundreds of MB.
+    with sf.SoundFile(io.BytesIO(raw)) as f:
+        sr = f.samplerate
+        audio = f.read(frames=int(sr * SPEC_MAX_SECONDS), dtype="float32", always_2d=True).mean(axis=1)
     freqs, times, power = signal.spectrogram(audio, fs=sr, nperseg=1024, noverlap=768)
     keep = freqs <= SPEC_MAX_KHZ * 1000
     db = 10 * np.log10(power[keep] + 1e-12)
@@ -1552,7 +1558,7 @@ def one_off_detections(db_path, db_mtime_ns, db_size, start_date, end_date):
         )
 
 
-@st.cache_resource(max_entries=1)
+@st.cache_resource(max_entries=2)
 def load_detection_rows(
     db_path,
     db_mtime_ns,
@@ -3586,22 +3592,10 @@ else:
     daily_base = pd.DataFrame()
 
 if page == "Data Quality":
-    review_sci_names = sci_names_for_statuses(("Review Recording",))
-    if status_list and "Review Recording" not in status_list:
-        review_sci_names = ()
-    review_df = load_detection_rows(
-        *db_signature,
-        catalog_signature,
-        min_conf=min_conf,
-        species=tuple(species_list),
-        sci_names=review_sci_names,
-        start_date=start_date,
-        end_date=end_date,
-        years=tuple(selected_years),
-        months=tuple(selected_months),
-        detection_filter=detection_filter,
-        calib_rules_json=CALIB_RULES_JSON,
-    )
+    # Taken from the table already loaded, not a second query: the loader's cache holds
+    # few tables, so a second load evicted the first and every rerun (e.g. each
+    # calibration answer) rebuilt the whole table, growing memory until the app was killed.
+    review_df = filtered[filtered["UK_Status"] == "Review Recording"]
 
 daily_available_dates = (
     sorted(daily_base["timestamp"].dt.date.unique().tolist())
@@ -6173,6 +6167,8 @@ elif page == "Nearby Sightings":
                 # Cross-reference with garden detections
                 garden_sci = set(species_catalog["Sci_Name"].dropna().unique())
                 inat_df["Seen in garden"] = inat_df["sci_name"].isin(garden_sci)
+
+                import pydeck as pdk  # only needed for this map
 
                 event = st.pydeck_chart(pdk.Deck(
                     map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
