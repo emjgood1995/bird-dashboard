@@ -626,53 +626,120 @@ def fetch_wiki_summary(title: str):
         return None
 
 
-@st.cache_data(ttl=86400)
-def fetch_bird_audio(sci_name: str):
-    """Fetch a bird song/call recording from Wikimedia Commons."""
+REFERENCE_KINDS = ["Song", "Call", "Alarm", "Flight call", "Song & calls", "Recording"]
+
+
+def _reference_kind(text, com_name):
+    """Label a recording from its title and description: Song, Call, Alarm, Flight call…"""
+    t = text.lower()
+    if com_name:
+        t = t.replace(com_name.lower(), " ")  # "Song Thrush" shouldn't make everything a song
+    song = re.search(r"\bsong\b|\bsinging\b|\bsings?\b", t)
+    call = re.search(r"\bcalls?\b", t)
+    if "alarm" in t:
+        return "Alarm"
+    if "flight call" in t:
+        return "Flight call"
+    if song and call:
+        return "Song & calls"
+    if call:
+        return "Call"
+    if song:
+        return "Song"
+    return "Recording"
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def fetch_bird_audios(sci_name: str, com_name: str = "", limit: int = 6):
+    """Up to `limit` reference recordings of a species from Wikimedia Commons.
+
+    Birds have several quite different calls, so this returns a variety: one of each
+    kind found (song, call, alarm, flight call) first, then more in search order.
+    Each item: file, format, page, title, kind, credit, licence. [] if none or on error.
+    """
     api = "https://commons.wikimedia.org/w/api.php"
-    headers = {"User-Agent": "GardenBirdDashboard/1.0 (https://github.com/emjgood1995/bird-dashboard)"}
     try:
-        # Search for audio files matching the scientific name
-        resp = requests.get(api, params={
-            "action": "query", "list": "search", "format": "json",
-            "srsearch": f"{sci_name} song filetype:audio",
-            "srnamespace": "6", "srlimit": "1",
-        }, headers=headers, timeout=(3, 6))
-        if resp.status_code != 200:
-            return None
-        results = resp.json().get("query", {}).get("search", [])
-        if not results:
-            # Fallback: search without "song"
-            resp = requests.get(api, params={
-                "action": "query", "list": "search", "format": "json",
-                "srsearch": f"{sci_name} filetype:audio",
-                "srnamespace": "6", "srlimit": "1",
-            }, headers=headers, timeout=(3, 6))
-            if resp.status_code != 200:
-                return None
-            results = resp.json().get("query", {}).get("search", [])
-        if not results:
-            return None
-        title = results[0]["title"]
-        # Get the direct file URL
-        resp = requests.get(api, params={
-            "action": "query", "titles": title, "format": "json",
-            "prop": "imageinfo", "iiprop": "url|mime",
-        }, headers=headers, timeout=(3, 6))
-        if resp.status_code != 200:
-            return None
-        pages = resp.json().get("query", {}).get("pages", {})
-        for page in pages.values():
-            info = page.get("imageinfo", [{}])[0]
-            file_url = info.get("url", "")
-            desc_url = info.get("descriptionurl", "")
-            mime = info.get("mime", "")
-            if file_url:
-                fmt = "audio/ogg" if "ogg" in mime else "audio/mpeg"
-                return {"file": file_url, "format": fmt, "page": desc_url, "title": title}
-        return None
+        resp = requests.get(api, headers=WIKI_HEADERS, timeout=(3, 8), params={
+            "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6,
+            "gsrlimit": 30, "gsrsearch": f'"{sci_name}" filetype:audio',
+            "prop": "imageinfo", "iiprop": "url|mime|size|extmetadata",
+            "iiextmetadatafilter": "ImageDescription|Artist|LicenseShortName",
+        })
+        resp.raise_for_status()
+        pages = sorted(resp.json().get("query", {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
     except Exception:
+        return []
+
+    def plain(value):
+        return re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", html.unescape(value or ""))).strip()
+
+    found = []
+    for page in pages:
+        info = (page.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata", {})
+        title = page.get("title", "").removeprefix("File:")
+        desc = plain(meta.get("ImageDescription", {}).get("value"))
+        # Only recordings of this species: named in the title (xeno-canto copies and most
+        # others), or an iNaturalist "Observation sound of … (Latin name)".
+        about_it = (sci_name.lower() in title.lower()
+                    or (desc.startswith("Observation sound of") and f"({sci_name.lower()})" in desc.lower()))
+        if not about_it or not info.get("url") or info.get("size", 0) > SPEC_MAX_BYTES:
+            continue
+        mime = info.get("mime", "")
+        found.append({
+            "file": info["url"], "page": info.get("descriptionurl", ""), "title": title,
+            "format": "audio/ogg" if "ogg" in mime else ("audio/wav" if "wav" in mime else "audio/mpeg"),
+            "kind": _reference_kind(f"{title} {desc}", com_name),
+            "credit": plain(meta.get("Artist", {}).get("value"))[:60],
+            "licence": plain(meta.get("LicenseShortName", {}).get("value")),
+        })
+    # One of each kind first, then the rest in search order.
+    chosen, seen = [], set()
+    for item in found:
+        if item["kind"] not in seen:
+            chosen.append(item)
+            seen.add(item["kind"])
+    chosen += [item for item in found if item not in chosen]
+    chosen = chosen[:limit]
+    return sorted(chosen, key=lambda r: REFERENCE_KINDS.index(r["kind"]))
+
+
+def choose_reference(sci_name, com_name, key):
+    """Picker for a species' reference recordings (shown only if there's a choice).
+
+    Place it in a row above the garden/reference columns so both players stay level.
+    Returns the chosen recording, or None if Commons has none.
+    """
+    refs = fetch_bird_audios(sci_name, com_name)
+    if not refs:
         return None
+    counts, labels = {}, []
+    for r in refs:
+        counts[r["kind"]] = counts.get(r["kind"], 0) + 1
+        labels.append(r["kind"] if counts[r["kind"]] == 1 else f"{r['kind']} {counts[r['kind']]}")
+    pick = labels[0]
+    if len(refs) > 1:
+        pick = st.segmented_control(
+            "Reference recording", labels, default=labels[0], key=f"{key}_{sci_name}",
+            help="Birds have several quite different calls, so compare against more than one recording. "
+                 "Labels come from each recording's Wikimedia description.",
+        ) or labels[0]
+    return refs[labels.index(pick)]
+
+
+def show_reference(ref, com_name, key):
+    """A reference recording with its spectrogram and credit (the column beside a garden clip)."""
+    st.caption(f"📚 Reference {com_name}" + (f" · {ref['kind'].lower()}" if ref else ""))
+    if not ref:
+        st.caption("No reference recording found on Wikimedia Commons.")
+        return
+    st.audio(ref["file"], format=ref["format"])
+    spec = reference_spectrogram(ref["file"])
+    if spec is not None:
+        show_spectrogram(spec, key=f"spec_{key}_{ref['title']}")
+    credit = " · ".join(x for x in (ref["credit"], ref["licence"]) if x)
+    st.caption(f"[Wikimedia Commons]({ref['page']})" + (f" · {credit}" if credit else "")
+               + (f" · first {SPEC_MAX_SECONDS} seconds shown" if spec is not None else ""))
 
 
 # ---- Load data ----
@@ -5192,6 +5259,9 @@ elif page == "Data Quality":
                 sci = sp_cal.loc[key, "Sci_Name"]
                 with st.container(border=True):
                     st.markdown(f"{clip_heading} Is this a **{cal_species}**?")
+                    _, ref_pick_col = st.columns(2, gap="medium")
+                    with ref_pick_col:
+                        cal_ref = choose_reference(sci, cal_species, key="calref")
                     g_col, r_col = st.columns(2, gap="medium")
                     with g_col:
                         st.caption("🏡 Your garden")
@@ -5201,16 +5271,7 @@ elif page == "Data Quality":
                         except Exception:
                             st.caption("Couldn't draw a spectrogram for this recording.")
                     with r_col:
-                        st.caption(f"📚 Reference {cal_species}")
-                        ref = fetch_bird_audio(sci)
-                        if ref and ref["file"]:
-                            st.audio(ref["file"], format=ref["format"])
-                            ref_spec = reference_spectrogram(ref["file"])
-                            if ref_spec is not None:
-                                show_spectrogram(ref_spec, key=f"spec_cal_ref_{key}")
-                            st.caption(f"[Wikimedia Commons]({ref['page']})")
-                        else:
-                            st.caption("No reference recording found on Wikimedia Commons.")
+                        show_reference(cal_ref, cal_species, key=f"cal_{key}")
                     b_cols = st.columns(3)
                     for b_col, (answer, label) in zip(b_cols, CALIB_ANSWERS.items()):
                         b_col.button(label, key=f"calib_{answer}_{key}", width="stretch",
@@ -5425,6 +5486,9 @@ elif page == "Data Quality":
                     pick = st.selectbox(f"Listen to a one-off ({len(playable):,} with recordings)", labels,
                                         key="oneoff_listen")
                     row = playable.iloc[labels.index(pick)]
+                    _, ref_pick_col = st.columns(2, gap="medium")
+                    with ref_pick_col:
+                        oneoff_ref = choose_reference(row["Sci_Name"], row["Com_Name"], key="oneoffref")
                     l_col, r_col = st.columns(2, gap="medium")
                     with l_col:
                         st.caption("🏡 Your garden")
@@ -5434,15 +5498,7 @@ elif page == "Data Quality":
                         except Exception:
                             st.caption("Couldn't draw a spectrogram for this recording.")
                     with r_col:
-                        st.caption(f"📚 Reference {row['Com_Name']}")
-                        ref = fetch_bird_audio(row["Sci_Name"])
-                        if ref and ref["file"]:
-                            st.audio(ref["file"], format=ref["format"])
-                            ref_spec = reference_spectrogram(ref["file"])
-                            if ref_spec is not None:
-                                show_spectrogram(ref_spec, key=f"spec_oneoff_ref_{row['key']}")
-                        else:
-                            st.caption("No reference recording found on Wikimedia Commons.")
+                        show_reference(oneoff_ref, row["Com_Name"], key=f"oneoff_{row['key']}")
         st.divider()
 
         # ── Confidence Distribution ──
@@ -5656,15 +5712,16 @@ elif page == "Species":
 
             # ── Garden recording beside the reference, as on the Calibrate tab ──
             st.subheader(f"🔊 How the {se_com} sounds")
-            bird_audio = fetch_bird_audio(se_sci)
             se_clips = find_clips(se_com) if available_clip_keys() else pd.DataFrame()
             clip_key = None
+            # Both pickers sit in a row above the pair, so the players and spectrograms line up.
+            pick_col, ref_pick_col = st.columns(2, gap="medium")
+            with ref_pick_col:
+                se_ref = choose_reference(se_sci, se_com, key="seref")
             if not se_clips.empty:
-                # Picker sits above the pair so both players and spectrograms line up.
                 choices = pick_clips(se_clips, best=5, latest=5).reset_index(drop=True)
                 labels = [f"{r.why} · {pd.to_datetime(r.Date):%a %d %b %Y} {str(r.Time)[:5]} · "
                           f"{r.Confidence:.0%} confident" for r in choices.itertuples()]
-                pick_col, _ = st.columns(2, gap="medium")
                 with pick_col:
                     chosen_clip = st.selectbox(
                         "Garden recording", labels, key=f"se_clip_{se_com}",
@@ -5684,16 +5741,7 @@ elif page == "Species":
                     except Exception:
                         st.caption("Couldn't draw a spectrogram for this recording.")
             with r_col:
-                st.caption(f"📚 Reference {se_com}")
-                if bird_audio and bird_audio["file"]:
-                    st.audio(bird_audio["file"], format=bird_audio["format"])
-                    ref_spec = reference_spectrogram(bird_audio["file"])
-                    if ref_spec is not None:
-                        show_spectrogram(ref_spec, key=f"spec_se_ref_{se_sci}")
-                    st.caption(f"[Wikimedia Commons]({bird_audio['page']})"
-                               + (f" · first {SPEC_MAX_SECONDS} seconds shown" if ref_spec is not None else ""))
-                else:
-                    st.caption("No reference recording found on Wikimedia Commons.")
+                show_reference(se_ref, se_com, key=f"se_{se_sci}")
 
             st.subheader(f"When the {se_com} is about")
             c_day, c_season = st.columns(2, gap="large")
