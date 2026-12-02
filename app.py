@@ -908,6 +908,56 @@ def aerial_insectivores():
                           "Com_Name"].astype(str).unique())
 
 
+SPECIES_COLOUR_OPTIONS = ["None", "UK status", "Diet", "Conservation", "Habitat"]
+
+
+def species_attributes(names):
+    """UK status, diet, conservation and habitat for each species name (a DataFrame indexed by name)."""
+    cat = species_catalog.drop_duplicates("Com_Name").set_index(species_catalog.drop_duplicates("Com_Name")["Com_Name"].astype(str))
+    names = [str(n) for n in names]
+    out = pd.DataFrame(index=names)
+    out["UK status"] = [str(cat.at[n, "UK_Status"]) if n in cat.index else "Review Recording" for n in names]
+    out["Diet"] = [str(cat.at[n, "Diet"]) if n in cat.index else "Unclassified" for n in names]
+    out["Conservation"] = [str(cat.at[n, "Conservation"]) if n in cat.index else "Not assessed" for n in names]
+    sci = pd.Series([str(cat.at[n, "Sci_Name"]) if n in cat.index else "" for n in names], index=names)
+    out["Habitat"] = habitat_of(sci).values
+    return out
+
+
+def colour_by_control(key):
+    """'Colour by' picker for species charts."""
+    return st.radio("Colour by", SPECIES_COLOUR_OPTIONS, horizontal=True, key=key,
+                    help="Colour each species by its UK status, diet (AVONET), conservation list (BoCC5) "
+                         "or UK breeding habitat. Hover over a species to see all four.")
+
+
+def attribute_colours(choice, values):
+    """(colour map, ordered categories) for one attribute, covering `values`."""
+    values = [v for v in dict.fromkeys(values)]
+    if choice == "UK status":
+        return status_color_map(values), sorted(values)
+    if choice == "Diet":
+        return DIET_COLORS, [d for d in DIET_COLORS if d in values]
+    if choice == "Conservation":
+        return CONSERVATION_COLORS, [c for c in CONSERVATION_ORDER if c in values]
+    if choice == "Habitat":
+        return HABITAT_COLORS, [h for h in HABITAT_ORDER if h in values]
+    return {}, []
+
+
+def species_hover_lines(attrs):
+    """One hover line per species: 'Resident · Invertivore · Red-listed · Woodland'."""
+    return [" · ".join([r["UK status"], r["Diet"],
+                        r["Conservation"] + ("-listed" if r["Conservation"] in ("Red", "Amber", "Green") else ""),
+                        r["Habitat"]]) for _, r in attrs.iterrows()]
+
+
+def colour_key(choice, colours, order):
+    """Small legend of coloured dots, for charts that colour species labels rather than marks."""
+    st.markdown(" &nbsp; ".join(f'<span style="color:{colours.get(c, "#8c9c8c")};font-size:1.1em">●</span> {html.escape(c)}'
+                                for c in order), unsafe_allow_html=True)
+
+
 def conservation_key():
     """Expandable panel explaining the Red/Amber/Green lists, for charts that use them."""
     with st.expander("What the Red, Amber and Green lists mean"):
@@ -4439,7 +4489,15 @@ if page == "Garden News":
                 .unstack(fill_value=0)
                 .reindex(index=species_order, columns=range(24), fill_value=0)
             )
-            row_labels = [f"{sp} ({species_counts[sp]:,})" for sp in species_order]
+            about_colour = colour_by_control("about_colour_by")
+            w_attrs = species_attributes(species_order)
+            w_about = species_hover_lines(w_attrs)
+            if about_colour == "None":
+                row_labels = [f"{sp} ({species_counts[sp]:,})" for sp in species_order]
+            else:
+                w_cmap, w_order = attribute_colours(about_colour, w_attrs[about_colour])
+                row_labels = [f'<span style="color:{w_cmap.get(w_attrs.at[str(sp), about_colour], "#8c9c8c")}">●</span> '
+                              f"{sp} ({species_counts[sp]:,})" for sp in species_order]
             fig = px.imshow(
                 heatmap_counts.values,
                 x=list(range(24)),
@@ -4448,13 +4506,16 @@ if page == "Garden News":
                 labels={"x": "Hour of day", "y": "", "color": "Detections"},
                 aspect="auto",
             )
-            fig.update_traces(hovertemplate="%{y}<br>%{x}:00 — %{z} detections<extra></extra>")
+            fig.update_traces(customdata=np.array([[a] * 24 for a in w_about]),
+                              hovertemplate="%{y}<br>%{x}:00 — %{z} detections<br>%{customdata}<extra></extra>")
             fig.update_layout(
                 xaxis=dict(dtick=1, side="top"),
                 height=max(320, len(row_labels) * 24 + 80),
                 coloraxis_showscale=False,
             )
             st.plotly_chart(style_fig(fig), width="stretch")
+            if about_colour != "None":
+                colour_key(about_colour, w_cmap, w_order)
 
             if available_clip_keys():
                 st.subheader("🔊 Listen")
@@ -4725,14 +4786,31 @@ elif page == "Trends":
 
         # ── Most common species ──
         st.subheader("Most common species")
+        top_colour = colour_by_control("top_colour_by")
         top = tr_df["Com_Name"].value_counts().head(20).rename_axis("Species").reset_index(name="Detections")
-        fig = px.bar(top.sort_values("Detections"), x="Detections", y="Species", orientation="h",
-                     color="Detections", color_continuous_scale=[[0, "#a3c47a"], [1, "#2d5233"]],
-                     labels={"Species": ""})
-        fig.update_coloraxes(showscale=False)
-        fig.update_traces(marker_line_width=0)
+        top["Species"] = top["Species"].astype(str)
+        attrs = species_attributes(top["Species"])
+        top["About"] = species_hover_lines(attrs)
+        top = top.sort_values("Detections")
+        if top_colour == "None":
+            fig = px.bar(top, x="Detections", y="Species", orientation="h", custom_data=["About"],
+                         color="Detections", color_continuous_scale=[[0, "#a3c47a"], [1, "#2d5233"]],
+                         labels={"Species": ""})
+            fig.update_coloraxes(showscale=False)
+        else:
+            top[top_colour] = top["Species"].map(attrs[top_colour])
+            cmap, cat_order = attribute_colours(top_colour, top[top_colour])
+            fig = px.bar(top, x="Detections", y="Species", orientation="h", custom_data=["About"],
+                         color=top_colour, color_discrete_map=cmap, category_orders={top_colour: cat_order},
+                         labels={"Species": ""})
+            fig.update_yaxes(categoryorder="array", categoryarray=list(top["Species"]))
+            fig.update_layout(legend=dict(title=top_colour))
+        fig.update_traces(marker_line_width=0,
+                          hovertemplate="<b>%{y}</b><br>%{x:,} detections<br>%{customdata[0]}<extra></extra>")
         fig.update_layout(height=max(360, len(top) * 24 + 60))
         st.plotly_chart(style_fig(fig), width="stretch")
+        if top_colour == "Conservation":
+            conservation_key()
 
         st.divider()
 
@@ -5104,7 +5182,7 @@ elif page == "Daily Rhythms":
         if nt_df.empty:
             st.info("No detections for the current filters.")
         else:
-            nt = nt_df[["timestamp", "Com_Name", "UK_Status"]].assign(date=nt_df["timestamp"].dt.date)
+            nt = nt_df[["timestamp", "Com_Name", "UK_Status", "Diet", "Conservation"]].assign(date=nt_df["timestamp"].dt.date)
             if nt_sun is not None:
                 # Darkness either side of midnight: compare with that day's and the next day's sun times.
                 nt = nt.merge(nt_sun, on="date", how="left")
@@ -5118,7 +5196,9 @@ elif page == "Daily Rhythms":
             night_tbl = (
                 nt.groupby("Com_Name")
                 .agg(Night=("night", "sum"), Total=("night", "size"),
-                     Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else ""))
+                     Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
+                     Diet=("Diet", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
+                     Conservation=("Conservation", lambda x: x.mode().iloc[0] if len(x.mode()) else ""))
                 .query("Night >= 5")
             )
             if night_tbl.empty:
@@ -5127,7 +5207,7 @@ elif page == "Daily Rhythms":
                 night_tbl["Share"] = night_tbl["Night"] / night_tbl["Total"]
                 night_tbl = night_tbl.sort_values(["Share", "Night"], ascending=False).reset_index()
                 st.dataframe(
-                    night_tbl[["Com_Name", "Status", "Night", "Total", "Share"]],
+                    night_tbl[["Com_Name", "Status", "Diet", "Conservation", "Night", "Total", "Share"]],
                     hide_index=True, width="stretch",
                     height=min(38 * len(night_tbl) + 40, 420),
                     column_config={
@@ -5179,18 +5259,36 @@ elif page == "Daily Rhythms":
                     m = int(round(m))
                     return "at sunrise" if m == 0 else f"{abs(m)} min {'before' if m < 0 else 'after'} sunrise"
 
+                dawn_colour = colour_by_control("dawn_colour_by")
+                d_attrs = species_attributes(order.index)
+                about = species_hover_lines(d_attrs)
                 hover = [f"<b>{sp}</b><br>Usually starts {offset_text(r['median'])}<br>"
-                         f"Heard at dawn on {int(r['mornings'])} mornings" for sp, r in order.iterrows()]
+                         f"Heard at dawn on {int(r['mornings'])} mornings<br>{about[i]}"
+                         for i, (sp, r) in enumerate(order.iterrows())]
                 fig = go.Figure()
                 fig.add_trace(go.Bar(
                     y=order.index, x=order["q75"] - order["q25"], base=order["q25"], orientation="h",
                     marker=dict(color="rgba(196,122,90,0.25)"), hoverinfo="skip", showlegend=False,
                 ))
-                fig.add_trace(go.Scatter(
-                    y=order.index, x=order["median"], mode="markers",
-                    marker=dict(size=11, color="#c47a5a", line=dict(width=1, color="#1a2416")),
-                    hovertext=hover, hoverinfo="text", showlegend=False,
-                ))
+                if dawn_colour == "None":
+                    fig.add_trace(go.Scatter(
+                        y=order.index, x=order["median"], mode="markers",
+                        marker=dict(size=11, color="#c47a5a", line=dict(width=1, color="#1a2416")),
+                        hovertext=hover, hoverinfo="text", showlegend=False,
+                    ))
+                else:
+                    vals = d_attrs[dawn_colour]
+                    cmap, cat_order = attribute_colours(dawn_colour, vals)
+                    hover_s = pd.Series(hover, index=order.index)
+                    for cat in cat_order:
+                        idx = vals.index[vals == cat]
+                        fig.add_trace(go.Scatter(
+                            y=list(idx), x=order.loc[idx, "median"], mode="markers", name=cat,
+                            marker=dict(size=11, color=cmap.get(cat, "#8c9c8c"), line=dict(width=1, color="#1a2416")),
+                            hovertext=list(hover_s[idx]), hoverinfo="text",
+                        ))
+                    fig.update_yaxes(categoryorder="array", categoryarray=list(order.index))
+                    fig.update_layout(legend=dict(title=dawn_colour, orientation="h", y=1.06, x=0))
                 fig.add_vline(x=0, line_dash="dot", line_color="#b8862f", line_width=1.5,
                               annotation_text="Sunrise", annotation_position="top")
                 fig.update_layout(
