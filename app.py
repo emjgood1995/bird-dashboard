@@ -952,9 +952,17 @@ def species_hover_lines(attrs):
                         r["Habitat"]]) for _, r in attrs.iterrows()]
 
 
+def text_on(hex_colour):
+    """Dark or white text, whichever reads better on a coloured badge."""
+    h = hex_colour.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    return "#1a1a19" if lum > 0.55 else "#ffffff"
+
+
 def colour_key(choice, colours, order):
     """Small legend of coloured dots, for charts that colour species labels rather than marks."""
-    st.markdown(" &nbsp; ".join(f'<span style="color:{colours.get(c, "#8c9c8c")};font-size:1.1em">●</span> {html.escape(c)}'
+    st.markdown(" &nbsp; ".join(f'<span style="color:{colours.get(c, "#8c9c8c")} !important;font-size:1.1em">●</span> {html.escape(c)}'
                                 for c in order), unsafe_allow_html=True)
 
 
@@ -1680,9 +1688,9 @@ def accuracy_badge(com_name, results):
     if not r or r["status"] == "pending":
         return ""
     if r["status"] == "unreliable":
-        return ('<span title="No rule reached 90% correct at this site" style="background:#b4532a;color:#fff;'
+        return ('<span title="No rule reached 90% correct at this site" style="background:#b4532a;color:#fff !important;'
                 'padding:3px 10px;border-radius:8px;font-size:0.85rem;font-weight:600">⚠ Unreliable at this site</span>')
-    return ('<span title="Measured by blind calibration" style="background:#3d6b44;color:#fff;padding:3px 10px;'
+    return ('<span title="Measured by blind calibration" style="background:#3d6b44;color:#fff !important;padding:3px 10px;'
             f'border-radius:8px;font-size:0.85rem;font-weight:600">✓ Calibrated: {r["precision"]:.0%} correct</span>')
 
 
@@ -4483,39 +4491,51 @@ if page == "Garden News":
             st.caption("Each row is a species, busiest first. Darker cells mean more detections in that hour.")
             species_counts = daily_view["Com_Name"].value_counts()
             species_order = species_counts.index.tolist()
+            about_colour = colour_by_control("about_colour_by")
+            w_attrs = species_attributes(species_order)
+            if about_colour != "None":
+                # Group the rows by the chosen category (busiest first within each group).
+                w_cmap, w_order = attribute_colours(about_colour, w_attrs[about_colour])
+                rank = {c: i for i, c in enumerate(w_order)}
+                species_order = sorted(species_order, key=lambda sp: (
+                    rank.get(w_attrs.at[str(sp), about_colour], 99), -species_counts[sp]))
+                w_attrs = w_attrs.loc[[str(sp) for sp in species_order]]
             heatmap_counts = (
                 daily_view.groupby(["Com_Name", "hour"])
                 .size()
                 .unstack(fill_value=0)
                 .reindex(index=species_order, columns=range(24), fill_value=0)
             )
-            about_colour = colour_by_control("about_colour_by")
-            w_attrs = species_attributes(species_order)
             w_about = species_hover_lines(w_attrs)
+            row_labels = [f"{sp} ({species_counts[sp]:,})" for sp in species_order]
+            heat = go.Heatmap(
+                z=heatmap_counts.values, x=list(range(24)), y=row_labels, colorscale=HEATMAP_SCALE,
+                showscale=False, xgap=1, ygap=1, customdata=np.array([[a] * 24 for a in w_about]),
+                hovertemplate="%{y}<br>%{x}:00: %{z} detections<br>%{customdata}<extra></extra>")
             if about_colour == "None":
-                row_labels = [f"{sp} ({species_counts[sp]:,})" for sp in species_order]
+                fig = go.Figure(heat)
+                fig.update_layout(xaxis=dict(dtick=1, side="top", title="Hour of day"),
+                                  yaxis=dict(autorange="reversed"))
             else:
-                w_cmap, w_order = attribute_colours(about_colour, w_attrs[about_colour])
-                row_labels = [f'<span style="color:{w_cmap.get(w_attrs.at[str(sp), about_colour], "#8c9c8c")}">●</span> '
-                              f"{sp} ({species_counts[sp]:,})" for sp in species_order]
-            fig = px.imshow(
-                heatmap_counts.values,
-                x=list(range(24)),
-                y=row_labels,
-                color_continuous_scale=HEATMAP_SCALE,
-                labels={"x": "Hour of day", "y": "", "color": "Detections"},
-                aspect="auto",
-            )
-            fig.update_traces(customdata=np.array([[a] * 24 for a in w_about]),
-                              hovertemplate="%{y}<br>%{x}:00 — %{z} detections<br>%{customdata}<extra></extra>")
-            fig.update_layout(
-                xaxis=dict(dtick=1, side="top"),
-                height=max(320, len(row_labels) * 24 + 80),
-                coloraxis_showscale=False,
-            )
+                # A solid colour strip beside the names (with a real legend), so the category reads
+                # at a glance without competing with the heatmap's own greens.
+                fig = make_subplots(rows=1, cols=2, shared_yaxes=True, column_widths=[0.025, 0.975],
+                                    horizontal_spacing=0.006)
+                cats = w_attrs[about_colour].tolist()
+                for cat in w_order:
+                    rows = [lbl for lbl, c in zip(row_labels, cats) if c == cat]
+                    fig.add_trace(go.Scatter(
+                        x=[0] * len(rows), y=rows, mode="markers", name=cat,
+                        marker=dict(symbol="square", size=18, color=w_cmap.get(cat, "#8c9c8c")),
+                        hovertemplate=f"%{{y}}<br>{html.escape(about_colour)}: {html.escape(cat)}<extra></extra>",
+                    ), row=1, col=1)
+                fig.add_trace(heat, row=1, col=2)
+                fig.update_xaxes(visible=False, range=[-0.5, 0.5], row=1, col=1)
+                fig.update_xaxes(dtick=1, side="top", title="Hour of day", row=1, col=2)
+                fig.update_yaxes(autorange="reversed", row=1, col=1)
+                fig.update_layout(legend=dict(title=about_colour, orientation="h", yanchor="top", y=-0.02, x=0))
+            fig.update_layout(height=max(320, len(row_labels) * 24 + (120 if about_colour != "None" else 80)))
             st.plotly_chart(style_fig(fig), width="stretch")
-            if about_colour != "None":
-                colour_key(about_colour, w_cmap, w_order)
 
             if available_clip_keys():
                 st.subheader("🔊 Listen")
@@ -6170,15 +6190,17 @@ elif page == "Species":
             se_diet = sp_df["Diet"].mode().iloc[0] if len(sp_df) else "Unclassified"
             se_cons = sp_df["Conservation"].mode().iloc[0] if len(sp_df) else "Not assessed"
             cons_text = {"Red": "Red-listed", "Amber": "Amber-listed", "Green": "Green-listed"}.get(se_cons, se_cons)
-            cons_fg = "#1a1a19" if se_cons in ("Amber", "Not assessed") else "#fff"
+            cons_fg = text_on(CONSERVATION_COLORS.get(se_cons, "#c4c3ba"))
             badges = (
                 f'<span title="{html.escape(CONSERVATION_DEFINITIONS.get(se_cons, ""))} '
                 f'(UK Birds of Conservation Concern 5, 2021)" '
-                f'style="background:{CONSERVATION_COLORS.get(se_cons, "#c4c3ba")};color:{cons_fg};padding:3px 10px;'
+                f'style="background:{CONSERVATION_COLORS.get(se_cons, "#c4c3ba")};color:{cons_fg} !important;padding:3px 10px;'
                 f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(cons_text)}</span>' +
-                f'<span style="background:{STATUS_COLORS.get(se_status, "#8c9c8c")};color:#fff;padding:3px 10px;'
+                f'<span style="background:{STATUS_COLORS.get(se_status, "#8c9c8c")};'
+                f'color:{text_on(STATUS_COLORS.get(se_status, "#8c9c8c"))} !important;padding:3px 10px;'
                 f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(str(se_status))}</span>'
-                f'<span style="background:{DIET_COLORS.get(se_diet, "#8c9c8c")};color:#fff;padding:3px 10px;'
+                f'<span style="background:{DIET_COLORS.get(se_diet, "#8c9c8c")};'
+                f'color:{text_on(DIET_COLORS.get(se_diet, "#8c9c8c"))} !important;padding:3px 10px;'
                 f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(str(se_diet))}</span>'
                 + accuracy_badge(se_com, CALIB_RESULTS)
             )
