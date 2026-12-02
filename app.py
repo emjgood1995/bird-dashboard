@@ -4470,21 +4470,38 @@ if page == "Garden News":
                 hour_df["Detections"] = hour_df["Detections"] / (
                     (daily_window_end - daily_window_start).days + 1
                 )
-            fig = px.bar(
-                hour_df, x="Hour", y="Detections",
-                labels={"Detections": "Detections per day" if not single_day else "Detections",
-                        "Hour": "Hour of day"},
-            )
-            fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
-                              hovertemplate="%{x}:00 — %{y:.0f} detections<extra></extra>")
+            activity_colour = colour_by_control("activity_colour_by")
+            y_label = "Detections per day" if not single_day else "Detections"
+            if activity_colour == "None":
+                fig = px.bar(hour_df, x="Hour", y="Detections", labels={"Detections": y_label, "Hour": "Hour of day"})
+                fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
+                                  hovertemplate="%{x}:00 — %{y:.0f} detections<extra></extra>")
+            else:
+                # Each hour's bar split into the chosen categories (a small hour × category count).
+                a_attrs = species_attributes(daily_view["Com_Name"].astype(str).unique())[activity_colour]
+                by_cat = (daily_view.assign(cat=daily_view["Com_Name"].astype(str).map(a_attrs))
+                          .groupby(["hour", "cat"]).size().rename("Detections").reset_index())
+                if not single_day:
+                    by_cat["Detections"] = by_cat["Detections"] / ((daily_window_end - daily_window_start).days + 1)
+                a_cmap, a_order = attribute_colours(activity_colour, by_cat["cat"])
+                fig = px.bar(by_cat, x="hour", y="Detections", color="cat", color_discrete_map=a_cmap,
+                             category_orders={"cat": a_order},
+                             labels={"Detections": y_label, "hour": "Hour of day", "cat": activity_colour})
+                fig.update_traces(marker_line_width=0,
+                                  hovertemplate="%{x}:00 · %{fullData.name}: %{y:.0f} detections<extra></extra>")
+                fig.update_layout(barmode="stack",
+                                  legend=dict(title=activity_colour, orientation="h", yanchor="top", y=-0.25, x=0))
             if weather_row is not None:
                 for label, moment in (("Sunrise", weather_row["sunrise_local"]), ("Sunset", weather_row["sunset_local"])):
                     x = moment.hour + moment.minute / 60 - 0.5
                     fig.add_vline(x=x, line_dash="dot", line_color="#b8862f", line_width=1.5)
                     fig.add_annotation(x=x, y=1, yref="paper", text=f"{label} {moment:%H:%M}",
                                        showarrow=False, yanchor="bottom", font=dict(size=11, color="#8a6420"))
-            fig.update_layout(xaxis=dict(dtick=1, range=[-0.5, 23.5]), height=300, bargap=0.15)
+            fig.update_layout(xaxis=dict(dtick=1, range=[-0.5, 23.5]),
+                              height=300 if activity_colour == "None" else 360, bargap=0.15)
             st.plotly_chart(style_fig(fig), width="stretch")
+            if activity_colour == "Conservation":
+                conservation_key()
 
             # ── Who was about ──
             st.subheader("Who was about")
