@@ -29,26 +29,30 @@ st.set_page_config(layout="wide", page_title="Garden Bird Dashboard", page_icon=
 # ---- Styling ----
 st.markdown("""
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Cabin:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
   :root {
-    --bg:     #f5f3ee;
-    --panel:  #ffffff;
-    --text:   #1a2416;
-    --muted:  #4a5c44;
-    --border: rgba(26,36,22,0.11);
-    --shadow: 0 4px 20px rgba(26,36,22,0.07);
-    --radius: 14px;
-    --accent: #3d6b44;
+    --bg:     #F5F0E6;   /* warm paper */
+    --panel:  #FFFDF8;   /* cream cards */
+    --text:   #1E2A2B;   /* ink */
+    --muted:  #5E6B6A;
+    --border: #E6DECF;
+    --shadow: none;
+    --radius: 18px;
+    --accent: #2E7D8C;   /* teal */
+    --robin:  #D2603A;   /* highlight */
+    --tint-teal:  #DCEDEF; --ink-teal:  #1F5A66;
+    --tint-robin: #F8E3DA; --ink-robin: #9A3A1B;
+    --tint-gold:  #F5E9CC; --ink-gold:  #6B5212;
   }
 
   .stApp {
     background: var(--bg);
-    font-family: 'Cabin', ui-sans-serif, system-ui, sans-serif !important;
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif !important;
     color: var(--text) !important;
     color-scheme: light !important;
   }
-  /* Apply Cabin + force dark text on all text-bearing elements —
+  /* Apply the theme font + force dark text on all text-bearing elements —
      NOT span (which breaks icon fonts like Material Symbols) */
   .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5, .stApp h6,
   .stApp p, .stApp label, .stApp a, .stApp li,
@@ -56,7 +60,7 @@ st.markdown("""
   .stApp caption,
   .stApp input, .stApp textarea, .stApp select,
   .stApp .stRadio label {
-    font-family: 'Cabin', ui-sans-serif, system-ui, sans-serif !important;
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif !important;
     color: var(--text) !important;
   }
   /* Force dark text on spans and divs but preserve their font-family
@@ -83,14 +87,14 @@ st.markdown("""
   }
 
   .block-container {
-    padding-top: 1.5rem;
+    padding-top: 3.25rem;   /* clears Streamlit's header strip so the brand bar isn't hidden */
     padding-bottom: 3rem;
     max-width: 1280px;
   }
 
   /* Sidebar */
   section[data-testid="stSidebar"] > div {
-    background: #edeae0 !important;
+    background: #ECE4D4 !important;
     border-right: 1px solid var(--border) !important;
   }
   section[data-testid="stSidebar"] label,
@@ -104,12 +108,13 @@ st.markdown("""
   /* Headings */
   h1 {
     color: var(--text) !important;
-    letter-spacing: -0.03em;
-    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-weight: 800 !important;
   }
   h2, h3 {
     color: var(--text) !important;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
+    font-weight: 800 !important;
   }
 
   /* Sidebar navigation radio buttons */
@@ -123,11 +128,11 @@ st.markdown("""
     transition: background 0.15s ease !important;
   }
   section[data-testid="stSidebar"] .stRadio label:hover {
-    background: rgba(61,107,68,0.08) !important;
+    background: rgba(46,125,140,0.08) !important;
   }
   section[data-testid="stSidebar"] .stRadio label[data-checked="true"],
   section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] label:has(input:checked) {
-    background: rgba(61,107,68,0.12) !important;
+    background: rgba(46,125,140,0.12) !important;
     color: var(--accent) !important;
     font-weight: 600 !important;
   }
@@ -137,19 +142,44 @@ st.markdown("""
     background: var(--panel) !important;
     border: 1px solid var(--border) !important;
     border-radius: var(--radius) !important;
-    padding: 18px 22px !important;
-    box-shadow: var(--shadow) !important;
+    padding: 18px 20px !important;
+    box-shadow: none !important;
+    height: 100% !important;
+    min-height: 132px !important;
+    box-sizing: border-box !important;
   }
+  /* Cards in one row share the tallest card's height, so they always line up. */
+  [data-testid="stHorizontalBlock"]:has(div[data-testid="stMetric"]) { align-items: stretch !important; }
+  [data-testid="stColumn"]:has(div[data-testid="stMetric"]) > div,
+  [data-testid="stColumn"]:has(div[data-testid="stMetric"]) [data-testid="stVerticalBlock"],
+  [data-testid="stColumn"] [data-testid="stElementContainer"]:has(> div[data-testid="stMetric"]),
+  [data-testid="stColumn"] [data-testid="stElementContainer"]:has(div[data-testid="stMetric"]) { height: 100% !important; }
   div[data-testid="stMetric"] label {
     color: var(--muted) !important;
-    font-weight: 600 !important;
-    font-size: 0.78rem !important;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-weight: 700 !important;
+    font-size: 0.9rem !important;
+    text-transform: none;
+    letter-spacing: 0;
   }
   div[data-testid="stMetric"] [data-testid="stMetricValue"] {
     color: var(--text) !important;
-    font-weight: 700 !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.02em;
+    font-size: 2.1rem !important;
+  }
+  /* Icon chips: a tinted square behind each card's line icon (column order sets the tint). */
+  div[data-testid="stMetric"] [data-testid="stMetricIcon"] {
+    background: var(--tint-teal) !important; color: var(--ink-teal) !important;
+    border-radius: 10px !important; padding: 7px !important; font-size: 1.15rem !important;
+    margin-right: 4px !important;
+  }
+  [data-testid="stColumn"]:nth-child(1) div[data-testid="stMetric"] [data-testid="stMetricIcon"] {
+    background: var(--tint-robin) !important; color: var(--ink-robin) !important; }
+  [data-testid="stColumn"]:nth-child(3) div[data-testid="stMetric"] [data-testid="stMetricIcon"] {
+    background: var(--tint-gold) !important; color: var(--ink-gold) !important; }
+  /* Deltas as soft pills */
+  div[data-testid="stMetric"] [data-testid="stMetricDelta"] {
+    border-radius: 999px !important; padding: 2px 10px !important; font-weight: 700 !important;
   }
 
   /* Inputs */
@@ -175,9 +205,9 @@ st.markdown("""
   }
   [data-testid="stMain"] [data-testid="stRadioGroup"] > div {
     background: #ffffff !important;
-    border: 1px solid rgba(26,36,22,0.14) !important;
+    border: 1px solid rgba(30,42,43,0.14) !important;
     border-radius: 999px !important;
-    box-shadow: 0 2px 8px rgba(26,36,22,0.04) !important;
+    box-shadow: 0 2px 8px rgba(30,42,43,0.04) !important;
     padding: 7px 13px !important;
     margin: 0 !important;
     cursor: pointer !important;
@@ -198,8 +228,8 @@ st.markdown("""
     display: none !important;
   }
   [data-testid="stMain"] [data-testid="stRadioGroup"] > div[data-selected="true"] {
-    background: rgba(61,107,68,0.13) !important;
-    border-color: rgba(61,107,68,0.55) !important;
+    background: rgba(46,125,140,0.13) !important;
+    border-color: rgba(46,125,140,0.55) !important;
   }
   [data-testid="stMain"] [data-testid="stRadioOption"] p {
     font-size: 0.95rem !important;
@@ -213,7 +243,7 @@ st.markdown("""
     grid-auto-flow: column !important;
     grid-auto-columns: minmax(0, 1fr) !important;
     gap: 0 !important;
-    border-bottom: 2px solid rgba(26,36,22,0.14) !important;
+    border-bottom: 2px solid rgba(30,42,43,0.14) !important;
     margin-bottom: 1.25rem !important;
   }
   [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] > div {
@@ -227,11 +257,11 @@ st.markdown("""
     transition: background 0.15s ease, border-color 0.15s ease !important;
   }
   [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] > div:hover {
-    background: rgba(61,107,68,0.06) !important;
+    background: rgba(46,125,140,0.06) !important;
   }
   [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] > div[data-selected="true"] {
-    background: rgba(61,107,68,0.10) !important;
-    border-bottom-color: var(--accent, #3d6b44) !important;
+    background: rgba(46,125,140,0.10) !important;
+    border-bottom-color: var(--accent, #2E7D8C) !important;
   }
   [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioOption"] p {
     font-size: 1.12rem !important;
@@ -240,7 +270,7 @@ st.markdown("""
   [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioCaption"] p {
     font-size: 0.85rem !important;
     font-weight: 500 !important;
-    color: var(--muted, #4a5c44) !important;
+    color: var(--muted, #5E6B6A) !important;
     margin-top: 2px !important;
   }
   [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] > div:not([data-selected="true"]) p {
@@ -258,9 +288,25 @@ st.markdown("""
     }
   }
 
-  /* Plotly modebar */
-  .js-plotly-plot .plotly .modebar { opacity: 0.2; }
-  .js-plotly-plot:hover .plotly .modebar { opacity: 0.85; }
+  /* Charts: one cream card each (the figure itself is transparent), no hover toolbar */
+  .js-plotly-plot .plotly .modebar-container { display: none !important; }
+  [data-testid="stPlotlyChart"] {
+    background: var(--panel) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius) !important;
+    padding: 10px 12px 6px 12px !important;
+    box-sizing: border-box !important;
+  }
+  [class*="st-key-newscard_"] [data-testid="stPlotlyChart"] {
+    background: transparent !important; border: none !important; padding: 0 !important;
+  }
+  /* Brand bar and date header */
+  .brand-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 4px 0; }
+  .brand-chip { width: 44px; height: 44px; border-radius: 14px; background: var(--tint-robin);
+    display: grid; place-items: center; flex: 0 0 auto; }
+  .brand-name { font-weight: 800 !important; font-size: 1.15rem !important; color: var(--text) !important; }
+  .brand-tag { font-size: 0.9rem !important; color: var(--muted) !important; }
+  .date-kicker { font-size: 0.95rem !important; font-weight: 700 !important; color: #8A6A3E !important; }
 
   hr { border-color: var(--border) !important; margin: 1rem 0 !important; }
 
@@ -286,7 +332,7 @@ st.markdown("""
     letter-spacing: 0.25em;
     text-align: center;
     background: linear-gradient(
-      270deg, #3d6b44, #b89040, #8c5a70, #4a7090, #d4ac60, #5c8c5c, #c47a5a
+      270deg, #2E7D8C, #b89040, #8c5a70, #4a7090, #d4ac60, #5c8c5c, #c47a5a
     );
     background-size: 400% 400%;
     -webkit-background-clip: text;
@@ -307,19 +353,15 @@ st.markdown("""
     margin: 0 0 18px 0 !important;
   }
   .daily-date-panel {
-    background: #ffffff !important;
-    border: 1px solid rgba(26,36,22,0.12) !important;
-    border-radius: 8px !important;
-    box-shadow: 0 3px 14px rgba(26,36,22,0.05) !important;
-    padding: 18px 20px !important;
-    margin: 0 0 18px 0 !important;
+    padding: 2px 0 !important;
+    margin: 0 0 10px 0 !important;
   }
   .daily-date-title {
     color: var(--text) !important;
-    font-size: 1.9rem !important;
+    font-size: 2.3rem !important;
     font-weight: 800 !important;
-    letter-spacing: 0 !important;
-    line-height: 1.12 !important;
+    letter-spacing: -0.02em !important;
+    line-height: 1.1 !important;
   }
   .weather-strip {
     display: flex !important;
@@ -333,15 +375,18 @@ st.markdown("""
     height: 4px !important;
   }
   [class*="st-key-newscard_"] {
-    background: #ffffff !important;
-    border: 1px solid rgba(26,36,22,0.12) !important;
-    border-left: 5px solid var(--accent) !important;
-    border-radius: 8px !important;
-    box-shadow: 0 3px 14px rgba(26,36,22,0.06) !important;
-    padding: 14px 16px 12px 16px !important;
-    margin: 0 0 10px 0 !important;
+    background: var(--panel) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius) !important;
+    box-shadow: none !important;
+    padding: 16px 18px 14px 18px !important;
+    margin: 0 0 12px 0 !important;
     gap: 0.4rem !important;
   }
+  .news-cat { display: inline-flex; align-items: center; gap: 8px; font-size: 0.75rem !important;
+    font-weight: 800 !important; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 4px; }
+  .news-chip { width: 30px; height: 30px; border-radius: 9px; background: var(--panel);
+    display: inline-grid; place-items: center; }
   /* Streamlit pulls text blocks up 16px to offset paragraph margins; the card text
      isn't in paragraphs, so undo that or the last line spills out of the card. */
   [class*="st-key-newscard_"] [data-testid="stMarkdownContainer"],
@@ -392,7 +437,7 @@ st.markdown("""
     color: #ffffff !important;
     border: none !important;
     border-radius: 8px !important;
-    box-shadow: 0 2px 8px rgba(26,36,22,0.22) !important;
+    box-shadow: 0 2px 8px rgba(30,42,43,0.22) !important;
   }
   /* Force icon colour to white so it reads clearly against the green */
   [data-testid="stSidebarCollapseButton"] span,
@@ -402,7 +447,7 @@ st.markdown("""
   }
   [data-testid="stSidebarCollapseButton"]:hover,
   [data-testid="stSidebarNavExpandButton"]:hover {
-    background: #2d5233 !important;
+    background: #1F5A66 !important;
   }
 </style>
 """, unsafe_allow_html=True)
@@ -412,7 +457,7 @@ st.markdown("""
 # A cohesive British-garden palette: foliage greens, earth tones, sky blues,
 # harvest golds, mossy olives, hedgerow berries. Nothing electric or garish.
 NATURE_PALETTE = [
-    "#3d6b44",  # deep forest
+    "#2E7D8C",  # teal (theme accent)
     "#4a7090",  # lake blue
     "#b89040",  # harvest gold
     "#7a5c3d",  # dark bark
@@ -446,7 +491,7 @@ STATUS_COLORS = {
 }
 
 NEWS_CATEGORY_COLORS = {
-    "Record": "#3d6b44",
+    "Record": "#2E7D8C",
     "Activity": "#b89040",
     "Arrival": "#6a90b0",
     "Seasonal timing": "#7aaa6a",
@@ -484,17 +529,17 @@ DIET_COLORS = {
     "Unclassified":     "#8c9c8c",
 }
 
-PRIMARY   = "#3d6b44"  # deep forest — main single-series colour
+PRIMARY   = "#2E7D8C"  # teal: main single-series colour (Field Journal theme)
 SECONDARY = "#4a7090"  # lake blue
-TERTIARY  = "#b89040"  # harvest gold
+TERTIARY  = "#C8962E"  # gold
 
 # Green-to-forest colorscale for heatmap
-HEATMAP_SCALE = [
-    [0.00, "#f5f3ee"],
-    [0.20, "#c8dfa0"],
-    [0.50, "#7aaa6a"],
-    [0.75, "#5c8c5c"],
-    [1.00, "#2d5233"],
+HEATMAP_SCALE = [   # paper to deep teal
+    [0.00, "#F5F0E6"],
+    [0.20, "#CFE3E4"],
+    [0.50, "#7FB3B9"],
+    [0.75, "#3F8F99"],
+    [1.00, "#1F5A66"],
 ]
 
 MONTH_LABELS = {
@@ -541,45 +586,45 @@ def _hex_to_rgb(hex_color: str) -> str:
 
 def style_fig(fig):
     if fig.layout.title.text:
-        fig.update_layout(title=dict(font=dict(size=19, color="#1a2416"), x=0.01, xanchor="left"))
+        fig.update_layout(title=dict(font=dict(size=18, color="#1E2A2B"), x=0.01, xanchor="left"))
     fig.update_layout(
         template="plotly_white",
-        paper_bgcolor="#ffffff",
-        plot_bgcolor="#fafaf8",
+        paper_bgcolor="rgba(0,0,0,0)",   # the chart's cream card shows through
+        plot_bgcolor="rgba(0,0,0,0)",
         font=dict(
-            family="Cabin, ui-sans-serif, system-ui, sans-serif",
-            color="#1a2416",
+            family="'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif",
+            color="#1E2A2B",
             size=13,
         ),
         legend=dict(
-            font=dict(size=12, color="#1a2416"),
-            title=dict(font=dict(size=12, color="#4a5c44")),
-            bgcolor="rgba(255,255,255,0.92)",
-            bordercolor="rgba(26,36,22,0.10)",
+            font=dict(size=12, color="#1E2A2B"),
+            title=dict(font=dict(size=12, color="#5E6B6A")),
+            bgcolor="rgba(255,253,248,0.92)",
+            bordercolor="rgba(30,42,43,0.10)",
             borderwidth=1,
         ),
         margin=dict(l=10, r=10, t=58, b=10),
         hoverlabel=dict(
-            bgcolor="#ffffff",
-            bordercolor="rgba(26,36,22,0.15)",
-            font=dict(size=13, color="#1a2416"),
+            bgcolor="#FFFDF8",
+            bordercolor="rgba(30,42,43,0.15)",
+            font=dict(size=13, color="#1E2A2B"),
         ),
     )
     fig.update_xaxes(
         showgrid=True,
-        gridcolor="rgba(26,36,22,0.06)",
+        gridcolor="rgba(30,42,43,0.06)",
         zeroline=False,
-        linecolor="rgba(26,36,22,0.10)",
-        title_font=dict(size=13, color="#4a5c44"),
-        tickfont=dict(size=12, color="#4a5c44"),
+        linecolor="rgba(30,42,43,0.10)",
+        title_font=dict(size=13, color="#5E6B6A"),
+        tickfont=dict(size=12, color="#5E6B6A"),
     )
     fig.update_yaxes(
         showgrid=True,
-        gridcolor="rgba(26,36,22,0.06)",
+        gridcolor="rgba(30,42,43,0.06)",
         zeroline=False,
-        linecolor="rgba(26,36,22,0.10)",
-        title_font=dict(size=13, color="#4a5c44"),
-        tickfont=dict(size=12, color="#4a5c44"),
+        linecolor="rgba(30,42,43,0.10)",
+        title_font=dict(size=13, color="#5E6B6A"),
+        tickfont=dict(size=12, color="#5E6B6A"),
     )
     return fig
 
@@ -740,7 +785,7 @@ def choose_reference(sci_name, com_name, key):
 
 def show_reference(ref, com_name, key):
     """A reference recording with its spectrogram and credit (the column beside a garden clip)."""
-    st.caption(f"📚 Reference {com_name}" + (f" · {ref['kind'].lower()}" if ref else ""))
+    st.caption(f"Reference {com_name}" + (f" · {ref['kind'].lower()}" if ref else ""))
     if not ref:
         st.caption("No reference recording found on Wikimedia Commons.")
         return
@@ -908,7 +953,7 @@ def aerial_insectivores():
                           "Com_Name"].astype(str).unique())
 
 
-SPECIES_COLOUR_OPTIONS = ["None", "UK status", "Diet", "Conservation", "Habitat"]
+SPECIES_COLOUR_OPTIONS = ["Conservation", "UK status", "Diet", "Habitat"]
 
 
 def species_attributes(names):
@@ -925,10 +970,14 @@ def species_attributes(names):
 
 
 def colour_by_control(key):
-    """'Colour by' picker for species charts."""
-    return st.radio("Colour by", SPECIES_COLOUR_OPTIONS, horizontal=True, key=key,
-                    help="Colour each species by its UK status, diet (AVONET), conservation list (BoCC5) "
-                         "or UK breeding habitat. Hover over a species to see all four.")
+    """Compact 'Colour by' dropdown at the right of a species chart; defaults to Conservation."""
+    if st.session_state.get(key) not in SPECIES_COLOUR_OPTIONS:  # e.g. "None" from before
+        st.session_state[key] = SPECIES_COLOUR_OPTIONS[0]
+    _, right = st.columns([3, 1])
+    with right:
+        return st.selectbox("Colour by", SPECIES_COLOUR_OPTIONS, key=key,
+                            help="Colour each species by its conservation list (BoCC5), UK status, diet "
+                                 "(AVONET) or UK breeding habitat. Hover over a species to see all four.")
 
 
 def attribute_colours(choice, values):
@@ -974,7 +1023,7 @@ def conservation_key():
                         f'background:{CONSERVATION_COLORS[cat]};margin-right:6px"></span>'
                         f'**{cat}**: {CONSERVATION_DEFINITIONS[cat]}', unsafe_allow_html=True)
         st.caption("Birds of Conservation Concern 5 (Stanbury et al. 2021), the UK's joint review by "
-                   "the BTO, RSPB, JNCC and others. See Data Quality → 📖 Methods for the source.")
+                   "the BTO, RSPB, JNCC and others. See Data Quality → Methods for the source.")
 METHODS_PATH = APP_DIR / "methods.md"
 
 
@@ -1201,7 +1250,7 @@ def load_species_catalog(
 SPEC_MAX_KHZ = 12          # bird song sits well below this
 SPEC_MAX_SECONDS = 12      # reference recordings can run for minutes; show the start
 SPEC_MAX_BYTES = 8_000_000
-SPEC_SCALE = [[0.0, "#ffffff"], [0.35, "#dfe9cf"], [0.6, "#7aaa6a"], [0.8, "#2d5233"], [1.0, "#0f1f0e"]]
+SPEC_SCALE = [[0.0, "#FFFDF8"], [0.35, "#D7E8E9"], [0.6, "#5E9EA7"], [0.8, "#1F5A66"], [1.0, "#0F2B31"]]
 WIKI_HEADERS = {"User-Agent": "GardenBirdDashboard/1.0 (https://github.com/emjgood1995/bird-dashboard)"}
 
 
@@ -1292,7 +1341,8 @@ def clip_species_names(db_path, db_mtime_ns, db_size):
 # The Pi keeps a random sample of clips per species and confidence band in calib/
 # (scripts/upload_clips_to_r2.py, step 4). Listening to them blind gives each
 # species' true-positive rate (precision) without assuming anything about it.
-CALIB_ANSWERS = {"yes": "✅ Yes, it's this species", "no": "❌ No, it isn't", "unsure": "🤷 Can't tell"}
+CALIB_ANSWERS = {"yes": ":material/check: Yes, it's this species", "no": ":material/close: No, it isn't",
+                 "unsure": ":material/help: Can't tell"}
 
 
 def calib_prefix(cfg):
@@ -3414,13 +3464,13 @@ def select_visible_news_insights(news_insights, limit=VISIBLE_HEADLINE_LIMIT):
 # ---- Headline visuals ----
 # Each headline gets a small chart that shows exactly what it claims (or none).
 # Colours: gold = the period the headline is about, grey = other days for context,
-# green band = the typical range. Validated: gold/grey ΔE 16.5 normal, 16.0 deutan;
+# teal band = the typical range. Robin/grey validated 2026-12; earlier gold/grey ΔE 16.5 normal, 16.0 deutan;
 # gold >= 3:1 on white; the softer grey is context only and the gold mark is
 # always direct-labelled, with hover on every mark.
-NEWS_NOW = "#96701f"
+NEWS_NOW = "#D2603A"      # robin: "this period" highlight
 NEWS_OTHER = "#a3a196"
-NEWS_BAND = "rgba(61,107,68,0.16)"
-NEWS_TYPICAL = "#3d6b44"
+NEWS_BAND = "rgba(46,125,140,0.14)"
+NEWS_TYPICAL = "#2E7D8C"
 NEWS_SUN = "#c47a5a"
 NEWS_MINI_HEIGHT = 170
 
@@ -3490,7 +3540,7 @@ def mini_period_chart(all_news, start_date, end_date, value="detections", hours=
     fig.add_annotation(x=end_date, y=now, text=f"<b>{now:,.0f}</b>", showarrow=False, yshift=9,
                        font=dict(size=11, color=NEWS_NOW))
     fig.update_yaxes(title_text=noun if days == 1 else f"{noun} / {days} days")
-    return mini_layout(fig), ("Gold: this period · green band: the typical middle half of "
+    return mini_layout(fig), ("Orange: this period · teal band: the typical middle half of "
                               + ("days" if days == 1 else f"{days}-day periods") + " on record")
 
 
@@ -3527,7 +3577,7 @@ def mini_species_season(all_news, species, start_date, end_date, category):
                            showarrow=False, yshift=9, font=dict(size=11, color=NEWS_NOW))
     fig.update_yaxes(title_text="per day")
     fig.update_layout(bargap=0.05)
-    return mini_layout(fig), f"{species} per day since recording began · gold: this period"
+    return mini_layout(fig), f"{species} per day since recording began · orange: this period"
 
 
 def mini_species_recent(all_news, current_news, species, start_date, end_date):
@@ -3556,8 +3606,8 @@ def mini_species_recent(all_news, current_news, species, start_date, end_date):
     fig.add_annotation(x=end_date, y=float(shown.iloc[-1]), text=f"<b>{int(shown.iloc[-1]):,}</b>",
                        showarrow=False, yshift=9, font=dict(size=11, color=NEWS_NOW))
     fig.update_yaxes(title_text="per day")
-    return mini_layout(fig), (f"{species}, last 60 days · green band: its typical day "
-                              "for the time of year · gold: this period")
+    return mini_layout(fig), (f"{species}, last 60 days · teal band: its typical day "
+                              "for the time of year · orange: this period")
 
 
 def mini_first_song(all_news, current_news, start_date, end_date):
@@ -3606,7 +3656,7 @@ def mini_first_song(all_news, current_news, start_date, end_date):
     fig.update_yaxes(range=[lo, hi], tickvals=ticks, ticktext=[clock_text(t) for t in ticks],
                      rangemode="normal", title_text="first song")
     fig.update_xaxes(range=[min(firsts.index) - datetime.timedelta(days=1), end_date + datetime.timedelta(days=4)])
-    return mini_layout(fig), "Each dot is a morning's first song this month · gold: this morning"
+    return mini_layout(fig), "Each dot is a morning's first song this month · orange: this morning"
 
 
 def mini_hourly(all_news, current_news, start_date, end_date, highlight_hours):
@@ -3672,7 +3722,7 @@ def mini_weather(all_news, current_news, start_date, end_date, metric, measure):
                                      hovertemplate="this period: %{y:,.0f} a day<extra></extra>"))
     noun = "species" if measure == "species" else "detections"
     fig.update_yaxes(title_text=f"{noun} / day")
-    return mini_layout(fig), f"Average {noun} a day by weather · gold: this period's conditions (◇ actual)"
+    return mini_layout(fig), f"Average {noun} a day by weather · orange: this period's conditions (◇ actual)"
 
 
 def mini_share(current_news, column, top=5):
@@ -3752,10 +3802,39 @@ def insight_stat(insight):
     return None
 
 
+# Headline card styles: (background, border, ink, label, icon path), Field Journal palette.
+_ICON = {
+    "shield": '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6Z"></path>',
+    "cloud": '<path d="M7 15a4 4 0 1 1 1.2-7.8A5 5 0 0 1 17.6 9 3.5 3.5 0 0 1 17 15Z"></path><path d="M9 18l-1 2M13 18l-1 2"></path>',
+    "bird": '<path d="M16 7a4 4 0 0 0-7.5 1.9L4 13l4.5 1L10 20l3.6-5.2A6 6 0 0 0 20 9h-3"></path>',
+    "spark": '<path d="M3 12h4l3-7 4 14 3-7h4"></path>',
+}
+NEWS_CARD_STYLES = {
+    "conservation": ("#FBEAE3", "#F2D3C6", "#9A3A1B", "shield"),
+    "weather": ("#E3F0F1", "#C9E1E4", "#1F5A66", "cloud"),
+    "movement": ("#F7EEDA", "#EBDDBB", "#6B5212", "bird"),
+    "other": ("#FFFDF8", "#E6DECF", "#1F5A66", "spark"),
+}
+_MOVEMENT_CATEGORIES = {"Arrival", "Comeback", "Absence", "Comings and goings", "Seasonal timing",
+                        "Garden year", "Dawn chorus", "Species"}
+
+
+def news_card_style(insight):
+    """(style key, label) for a headline card: conservation, weather, comings and goings, or other."""
+    if "-listed" in str(insight["headline"]) or "Red-listed" in str(insight["detail"])[:40]:
+        return "conservation", "Conservation"
+    if insight["category"] == "Weather":
+        return "weather", "Weather"
+    if insight["category"] in _MOVEMENT_CATEGORIES:
+        return "movement", insight["category"]
+    return "other", insight["category"]
+
+
 def render_news_insight(insight, all_data=None, period_data=None, start_date=None, end_date=None,
                         weather_daily=None, index=0):
     """One headline as a card: number, headline and detail, a matching mini-chart, and a clip."""
-    accent = NEWS_CATEGORY_COLORS.get(insight["category"], PRIMARY)
+    style_key, cat_label = news_card_style(insight)
+    card_bg, card_border, accent, icon = NEWS_CARD_STYLES[style_key]
     stat = insight_stat(insight)
     visual = None
     if all_data is not None and period_data is not None and len(period_data):
@@ -3770,14 +3849,18 @@ def render_news_insight(insight, all_data=None, period_data=None, start_date=Non
     species = (insight.get("chart") or {}).get("species") or insight.get("species")
 
     with st.container(key=f"newscard_{index}"):
-        st.markdown(f"<style>.st-key-newscard_{index}{{border-left-color:{accent} !important}}</style>",
-                    unsafe_allow_html=True)
+        st.markdown(f"<style>.st-key-newscard_{index}{{background:{card_bg} !important;"
+                    f"border-color:{card_border} !important}}</style>", unsafe_allow_html=True)
         cols = st.columns([1, 1.15], gap="medium", vertical_alignment="center") if visual else [st.container()]
         with cols[0]:
-            stat_html = (f'<div class="news-stat" style="color:{accent}">{html.escape(stat)}</div>'
+            stat_html = (f'<div class="news-stat" style="color:{accent} !important">{html.escape(stat)}</div>'
                          if stat else "")
+            cat_html = (f'<div class="news-cat" style="color:{accent} !important"><span class="news-chip">'
+                        f'<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" '
+                        f'stroke="{accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+                        f'{_ICON[icon]}</svg></span>{html.escape(cat_label)}</div>')
             st.markdown(
-                f'{stat_html}<div class="news-headline">{html.escape(str(insight["headline"]))}</div>'
+                f'{cat_html}{stat_html}<div class="news-headline">{html.escape(str(insight["headline"]))}</div>'
                 f'<div class="news-detail">{html.escape(str(insight["detail"]))}</div>'
                 + ('<div class="news-detail" style="color:#b4532a;margin-top:4px">⚠ This species is unreliable '
                    'at this site: no rule reached 90% correct in calibration.</div>'
@@ -3797,8 +3880,15 @@ def render_news_insight(insight, all_data=None, period_data=None, start_date=Non
                 st.caption(note)
 
 
-st.title("🐦 Garden Bird Dashboard")
-st.caption("Detections across time, seasons, and community composition.")
+st.markdown(
+    '<div class="brand-bar"><div class="brand-chip">'
+    '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#B4492A" '
+    'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M16 7a4 4 0 0 0-7.5 1.9L4 13l4.5 1L10 20l3.6-5.2A6 6 0 0 0 20 9h-3"></path></svg></div>'
+    '<div><div class="brand-name">Garden Bird Dashboard</div>'
+    '<div class="brand-tag">Detections across time, seasons and community composition</div></div></div>',
+    unsafe_allow_html=True,
+)
 show_save_notice()
 
 # ---- Sidebar filters ----
@@ -3876,7 +3966,7 @@ period_options = ["All time", "Last 30 days", "Last 12 months"] + [str(y) for y 
 time_of_year_options = ["Any time of year"] + list(SEASON_MONTHS) + month_names_list
 
 if show_period_filters:
-    st.sidebar.subheader("📅 When")
+    st.sidebar.subheader(":material/calendar_month: When")
     kept_period = remembered("period", "All time")
     period = remember("period", st.sidebar.selectbox(
         "Period", period_options,
@@ -3903,7 +3993,7 @@ if show_period_filters:
         help="Limit to one season or month, across every year in the period.",
     ))
 else:
-    st.sidebar.subheader("📅 When")
+    st.sidebar.subheader(":material/calendar_month: When")
     st.sidebar.caption("Garden News has its own date controls at the top of the page.")
     period = remembered("period", "All time")
     time_of_year = remembered("time_of_year", "Any time of year")
@@ -3936,7 +4026,7 @@ active_bird_filters = sum([
     st.session_state.get("f_detections", "verified") != "verified",
 ])
 with st.sidebar.expander(
-    "🐦 Filter birds" + (f" ({active_bird_filters} active)" if active_bird_filters else ""),
+    ":material/tune: Filter birds" + (f" ({active_bird_filters} active)" if active_bird_filters else ""),
     expanded=False,
 ):
     available_species_rows, _ = detection_dimensions(*db_signature)
@@ -3956,7 +4046,7 @@ with st.sidebar.expander(
             "How sure BirdNET was of each identification. It starts at the lowest "
             "confidence the recorder saves, so nothing is hidden by default. Raising it "
             "hides less certain detections but also a lot of genuine ones. To check a doubtful "
-            "species, calibrate it on Data Quality → 🎯 Calibrate."
+            "species, calibrate it on Data Quality → Calibrate."
         ),
     )
     DETECTION_FILTERS = {
@@ -3968,7 +4058,7 @@ with st.sidebar.expander(
         "Detections to show", list(DETECTION_FILTERS), format_func=DETECTION_FILTERS.get,
         key="f_detections",
         help=(
-            "Verified: species calibrated on Data Quality → 🎯 Calibrate use their own measured rule "
+            "Verified: species calibrated on Data Quality → Calibrate use their own measured rule "
             "(chosen to be at least 90% correct); other species hide one-off detections. "
             "Hide one-off detections: leaves out a species on any day it was detected only once. "
             "Everything: no filtering."
@@ -4294,6 +4384,15 @@ def summary_row(items):
         col.metric(label, value, help=help_text)
 
 
+def hour_range_label(hour):
+    """A one-hour slot in short 12-hour form: 10 → '10–11am', 12 → '12–1pm', 23 → '11pm–12am'."""
+    def h12(h):
+        h %= 24
+        return (h % 12 or 12), ("am" if h < 12 else "pm")
+    (a, am), (b, bm) = h12(hour), h12(hour + 1)
+    return f"{a}–{b}{bm}" if am == bm else f"{a}{am}–{b}{bm}"
+
+
 def clock(minutes):
     """Format minutes after midnight as HH:MM."""
     minutes = int(round(minutes))
@@ -4374,6 +4473,7 @@ if page == "Garden News":
             st.markdown(
                 f"""
 <div class="daily-date-panel">
+  <div class="date-kicker">Garden News</div>
   <div class="daily-date-title">{html.escape(format_period_label(daily_window_start, daily_window_end))}</div>
 </div>
 """,
@@ -4409,15 +4509,6 @@ if page == "Garden News":
             hourly_total = daily_view.groupby("hour").size().reindex(range(24), fill_value=0)
             busiest_hour = int(hourly_total.idxmax())
 
-            k1, k2, k3 = st.columns(3)
-            k1.metric("Detections", f"{n_det:,}", pct_delta(n_det, base_n),
-                      help=f"Change {cmp_label}" if cmp_label else None)
-            k2.metric("Species", f"{n_species:,}",
-                      None if base_species is None else f"{n_species - base_species:+.0f}",
-                      help=f"Change {cmp_label}" if cmp_label else None)
-            k3.metric("Busiest hour", f"{busiest_hour:02d}:00–{(busiest_hour + 1) % 24:02d}:00",
-                      help=f"{int(hourly_total.max()):,} detections in that hour")
-
             # ── Weather ──
             weather_daily = None
             if {"Lat", "Lon"}.issubset(daily_base.columns) and daily_base["Lat"].notna().any() and daily_base["Lon"].notna().any():
@@ -4434,37 +4525,39 @@ if page == "Garden News":
                     ].reset_index(drop=True)
 
             weather_row = None
-            weather_bits = []
-            if weather_daily is not None and len(weather_daily):
-                if single_day:
-                    match = weather_daily[weather_daily["date"] == daily_window_end]
-                    weather_row = match.iloc[0] if len(match) else None
-                    if weather_row is not None:
-                        weather_bits = [
-                            ("🌡️", f"{weather_row['temp_max']:.0f}° / {weather_row['temp_min']:.0f}°C"),
-                            ("🌧️", f"{weather_row['precip_sum']:.1f} mm rain"),
-                            ("💨", f"wind up to {weather_row['wind_max']:.0f} km/h"),
-                            ("☀️", f"{weather_row['sunrise_local']:%H:%M}–{weather_row['sunset_local']:%H:%M}"),
-                        ]
+            if weather_daily is not None and len(weather_daily) and single_day:
+                match = weather_daily[weather_daily["date"] == daily_window_end]
+                weather_row = match.iloc[0] if len(match) else None
+            # Four equal summary cards, each with a line icon (tints come from the theme).
+            k_cols = st.columns(4 if weather_daily is not None and len(weather_daily) else 3)
+            k_cols[0].metric("Detections", f"{n_det:,}", pct_delta(n_det, base_n), icon=":material/graphic_eq:",
+                             help=f"Change {cmp_label}" if cmp_label else None)
+            k_cols[1].metric("Species", f"{n_species:,}",
+                             None if base_species is None else f"{n_species - base_species:+.0f}",
+                             icon=":material/flutter_dash:",
+                             help=f"Change {cmp_label}" if cmp_label else None)
+            k_cols[2].metric("Busiest hour", hour_range_label(busiest_hour),
+                             f"{int(hourly_total.max()):,} detections", delta_color="off", delta_arrow="off",
+                             icon=":material/schedule:")
+            if len(k_cols) == 4:
+                if weather_row is not None:
+                    w_value = f"{weather_row['temp_max']:.0f}° / {weather_row['temp_min']:.0f}°"
+                    w_note = f"{weather_row['precip_sum']:.1f} mm · {weather_row['wind_max']:.0f} km/h"
+                    wet = weather_row["precip_sum"] >= 1
                 else:
-                    weather_bits = [
-                        ("🌡️", f"avg {weather_daily['temp_max'].mean():.0f}° / {weather_daily['temp_min'].mean():.0f}°C"),
-                        ("🌧️", f"{weather_daily['precip_sum'].sum():.1f} mm rain in total"),
-                        ("💨", f"wind up to {weather_daily['wind_max'].max():.0f} km/h"),
-                    ]
-            if weather_bits:
-                st.markdown(
-                    '<div class="weather-strip">'
-                    + "".join(
-                        f'<span><span aria-hidden="true">{icon}</span> {html.escape(text)}</span>'
-                        for icon, text in weather_bits
-                    )
-                    + "</div>",
-                    unsafe_allow_html=True,
-                )
+                    w_value = f"{weather_daily['temp_max'].mean():.0f}° / {weather_daily['temp_min'].mean():.0f}°"
+                    w_note = (f"{weather_daily['precip_sum'].sum():.1f} mm · "
+                              f"≤{weather_daily['wind_max'].max():.0f} km/h")
+                    wet = weather_daily["precip_sum"].sum() >= 1
+                k_cols[3].metric("Weather" if weather_row is not None else "Weather (average)", w_value, w_note,
+                                 delta_color="off", delta_arrow="off",
+                                 icon=":material/rainy:" if wet else ":material/partly_cloudy_day:",
+                                 help="Day's high / low temperature, total rain and strongest wind (Open-Meteo).")
 
             # ── Activity through the day ──
             st.subheader("Activity through the day")
+            if weather_row is not None:
+                st.caption(f"Daylight {weather_row['sunrise_local']:%H:%M}–{weather_row['sunset_local']:%H:%M}.")
             hour_df = hourly_total.rename_axis("Hour").reset_index(name="Detections")
             if not single_day:
                 hour_df["Detections"] = hour_df["Detections"] / (
@@ -4555,7 +4648,7 @@ if page == "Garden News":
             st.plotly_chart(style_fig(fig), width="stretch")
 
             if available_clip_keys():
-                st.subheader("🔊 Listen")
+                st.subheader("Listen")
                 listen_sp = st.selectbox(
                     "Hear recordings of", species_order, key="news_listen_species",
                     help="The most confident recordings of this species from the period shown.",
@@ -4572,12 +4665,12 @@ if page == "Garden News":
                 with st.container(border=True, key="calib_nudge"):
                     nudge_text, nudge_btn = st.columns([3, 1], vertical_alignment="center")
                     if n_newest:
-                        msg = (f"🎯 **{n_newest} new calibration clip{'s' if n_newest != 1 else ''}** from last "
+                        msg = (f":material/hearing: **{n_newest} new calibration clip{'s' if n_newest != 1 else ''}** from last "
                                f"night's sample, across {n_newest_sp} species")
                         if n_waiting > n_newest:
                             msg += f" ({n_waiting - n_newest:,} older still waiting)"
                     else:
-                        msg = f"🎯 **{n_waiting:,} calibration clip{'s' if n_waiting != 1 else ''}** still waiting"
+                        msg = f":material/hearing: **{n_waiting:,} calibration clip{'s' if n_waiting != 1 else ''}** still waiting"
                     nudge_text.markdown(msg + ". A few answers a day measure how accurate each species is.")
                     nudge_btn.button("Answer them", key="calib_nudge_go", width="stretch",
                                      on_click=open_calibration_queue,
@@ -4638,7 +4731,7 @@ if page == "Garden News":
 
             cg_l, cg_r = st.columns(2, gap="large")
             with cg_l:
-                st.markdown(f"**🛬 New arrivals ({len(arrivals)})**")
+                st.markdown(f"**New arrivals ({len(arrivals)})**")
                 st.caption("Heard in the fortnight, but not in the 30 days before.")
                 if arrivals.empty:
                     st.info("No new arrivals this fortnight.")
@@ -4651,7 +4744,7 @@ if page == "Garden News":
                                        "detections": "Detections", "note": ""},
                     )
             with cg_r:
-                st.markdown(f"**🤫 Gone quiet ({len(gone_quiet)})**")
+                st.markdown(f"**Gone quiet ({len(gone_quiet)})**")
                 st.caption("Heard on 5+ days in the 30 days before, but not at all this fortnight.")
                 if gone_quiet.empty:
                     st.info("None of the regulars have gone quiet.")
@@ -4667,7 +4760,7 @@ if page == "Garden News":
 
             st.divider()
             # ── Unusual this week ──
-            st.markdown("**📈 Unusual this week**")
+            st.markdown("**Unusual this week**")
             uw_intro = (f"Species much busier or quieter in the 7 days to {daily_window_end:%a %d %b} than in the "
                         "4 weeks before, counting only days the recorder was running.")
             up_days = recorder_days(*db_signature)
@@ -4696,7 +4789,7 @@ if page == "Garden News":
             if len(uw_spp):
                 with st.expander(f"All {len(uw_spp)} species compared"):
                     effect_table(uw_spp)
-                    st.caption("Method: Data Quality → 📖 Methods, section 4.")
+                    st.caption("Method: Data Quality → Methods, section 4.")
 
             st.divider()
             # ── News feed ──
@@ -4875,7 +4968,7 @@ elif page == "Trends":
         m1.metric(f"Species in {latest_year}", f"{len(latest):,}")
         m2.metric("Estimated detectable here", f"{chao_est:,.0f}",
                   help=f"95% range {chao_lo:,.0f}–{chao_hi:,.0f}. Estimated from how many species were heard "
-                       "on only one or two days (Chao2; see Data Quality → 📖 Methods). Many species heard "
+                       "on only one or two days (Chao2; see Data Quality → Methods). Many species heard "
                        "only once or twice suggests more are still to be found.")
         m3.metric("Probably still to find", f"{to_find:,}",
                   help=f"Estimated detectable minus recorded so far (95% range "
@@ -4885,7 +4978,7 @@ elif page == "Trends":
                        "garden (never recorded in an earlier year).")
         if detection_filter == "all":
             st.warning("The estimate counts species heard on just one or two days, so misidentifications inflate "
-                       "it. With 'Everything BirdNET recorded' selected under 🐦 Filter birds it will be too "
+                       "it. With 'Everything BirdNET recorded' selected under Filter birds it will be too "
                        "high; 'Verified' gives a fairer figure.")
 
         curve_rows = []
@@ -4934,7 +5027,7 @@ elif page == "Trends":
         st.caption(
             "When each migrant was heard: a tick for every day it was recorded, on a line from first to last. "
             "Sorted by arrival. ◀ means it was already here at the start of the period shown, and ▶ that it was still being heard at the end, "
-            "so the true arrival or departure is outside the record. Uses the 🐦 Filter birds settings, so stray "
+            "so the true arrival or departure is outside the record. Uses the Filter birds settings, so stray "
             "misidentifications don't stretch the dates."
         )
         mig_groups = {"Summer visitor": "Summer visitors", "Winter visitor": "Winter visitors",
@@ -5085,9 +5178,9 @@ elif page == "Daily Rhythms":
              "Typical time between the first and last detection each day."),
         ])
     rh_view = page_tabs("rhythms", {
-        "Time of day": ("🕐", "When in the day birds are busiest"),
-        "Dawn chorus": ("🌅", "When singing starts each morning"),
-        "Weather": ("🌦️", "How temperature, rain and wind affect activity"),
+        "Time of day": (":material/schedule:", "When in the day birds are busiest"),
+        "Dawn chorus": (":material/wb_twilight:", "When singing starts each morning"),
+        "Weather": (":material/partly_cloudy_day:", "How temperature, rain and wind affect activity"),
     })
 
     if rh_view == "Time of day":
@@ -5645,7 +5738,7 @@ elif page == "Daily Rhythms":
                                     key=f"w_sp_chart_{wx_choice}")
                 with st.expander(f"All {len(spp)} species tested"):
                     effect_table(spp)
-                    st.caption("Method: Data Quality → 📖 Methods, section 7.")
+                    st.caption("Method: Data Quality → Methods, section 7.")
 
 # ── Data Quality ─────────────────────────────────────────────────
 elif page == "Data Quality":
@@ -5659,11 +5752,11 @@ elif page == "Data Quality":
          "Species not yet given a diet category. Classify them under Edit species."),
     ])
     dq_view = page_tabs("dataquality", {
-        "Calibrate": ("🎯", "Measure each species' accuracy by listening to a random sample"),
-        "Accuracy": ("📊", "Measured accuracy and rules per species"),
-        "Checks": ("🔍", "Recorder uptime, one-off detections and confidence"),
-        "Edit species": ("✏️", "Set UK status and diet for species"),
-        "Methods": ("📖", "How every figure is worked out, with sources"),
+        "Calibrate": (":material/hearing:", "Measure each species' accuracy by listening to a random sample"),
+        "Accuracy": (":material/verified:", "Measured accuracy and rules per species"),
+        "Checks": (":material/fact_check:", "Recorder uptime, one-off detections and confidence"),
+        "Edit species": (":material/edit:", "Set UK status and diet for species"),
+        "Methods": (":material/menu_book:", "How every figure is worked out, with sources"),
     })
 
     if dq_view == "Calibrate":
@@ -5740,7 +5833,7 @@ elif page == "Data Quality":
                         cal_ref = choose_reference(sci, cal_species, key="calref")
                     g_col, r_col = st.columns(2, gap="medium")
                     with g_col:
-                        st.caption("🏡 Your garden")
+                        st.caption("Your garden")
                         st.audio(clip_url(key), format="audio/mpeg")
                         try:
                             show_spectrogram(clip_spectrogram(key), key=f"spec_cal_{key}")
@@ -5752,7 +5845,7 @@ elif page == "Data Quality":
                     # Similar species, collapsed so the main reference is heard first (limits
                     # priming). Chosen per species, never per clip, so they hint at nothing.
                     alts = comparison_species(cal_species, sci, cal)
-                    with st.expander("🔍 Similar species to rule out", expanded=False):
+                    with st.expander("Similar species to rule out", expanded=False):
                         if not alts:
                             st.caption(f"No relatives of the {cal_species} (same genus or family) have been "
                                        "recorded here yet. Species you say its clips really were will appear here too.")
@@ -5837,7 +5930,7 @@ elif page == "Data Quality":
     elif dq_view == "Accuracy":
         st.caption(
             "How often each species' detections are right at this site, measured from your blind answers "
-            f"on 🎯 Calibrate (method: Singer et al. 2024). A species needs {CALIB_MIN_ANSWERED} answers across "
+            f"on Calibrate (method: Singer et al. 2024). A species needs {CALIB_MIN_ANSWERED} answers across "
             f"{CALIB_MIN_BANDS}+ confidence bands to be judged. Each gets the rule that keeps the most detections "
             f"while being at least {CALIB_TARGET:.0%} correct; with no such rule it's marked unreliable."
         )
@@ -5894,7 +5987,7 @@ elif page == "Data Quality":
                        "the recorder only keeps what it detected; this is the half of the confusion matrix "
                        "the data supports.")
         else:
-            st.info(f"No species has {CALIB_MIN_ANSWERED} answers yet. Keep going on 🎯 Calibrate; species "
+            st.info(f"No species has {CALIB_MIN_ANSWERED} answers yet. Keep going on Calibrate; species "
                     "appear here as they reach the minimum.")
 
         pending = {c: r for c, r in CALIB_RESULTS.items() if r["status"] == "pending"}
@@ -5909,7 +6002,7 @@ elif page == "Data Quality":
 
         # ── What BirdNET mistakes for what ──
         st.subheader("Mistaken for")
-        st.caption("When you answer 'No' on 🎯 Calibrate you can say what it really was. This is the site's own "
+        st.caption("When you answer 'No' on Calibrate you can say what it really was. This is the site's own "
                    "record of which species BirdNET confuses, built only from those optional notes. It isn't "
                    "used in the accuracy figures above.")
         mf_sample, _ = calibration_sample()
@@ -5989,7 +6082,7 @@ elif page == "Data Quality":
             "than once (at this site, birds that are certainly present had a lone detection on only "
             "3% of days), so these are mostly misidentifications. "
             + ("Species not yet calibrated have these hidden; choose 'Everything BirdNET recorded' "
-               "under 🐦 Filter birds to include them." if hide_one_offs
+               "under Filter birds to include them." if hide_one_offs
                else "They're currently included in the dashboard.")
         )
         oo = one_off_detections(*db_signature, start_date, end_date)
@@ -6020,7 +6113,7 @@ elif page == "Data Quality":
                         oneoff_ref = choose_reference(row["Sci_Name"], row["Com_Name"], key="oneoffref")
                     l_col, r_col = st.columns(2, gap="medium")
                     with l_col:
-                        st.caption("🏡 Your garden")
+                        st.caption("Your garden")
                         st.audio(clip_url(row["key"]), format="audio/mpeg")
                         try:
                             show_spectrogram(clip_spectrogram(row["key"]), key=f"spec_oneoff_{row['key']}")
@@ -6189,10 +6282,10 @@ elif page == "Species":
             st.session_state["se_species"] = bird_of_day
 
         sp_view = page_tabs("species", {
-            "One species": ("🐦", "Profile, facts and when it's about"),
-            "All species": ("📋", "Every species recorded, side by side"),
-            "How species relate": ("🔗", "Which birds behave alike and turn up together"),
-            "Conservation": ("🛡️", "Red and Amber listed birds, and the groups the UK tracks"),
+            "One species": (":material/flutter_dash:", "Profile, facts and when it's about"),
+            "All species": (":material/list:", "Every species recorded, side by side"),
+            "How species relate": (":material/hub:", "Which birds behave alike and turn up together"),
+            "Conservation": (":material/shield:", "Red and Amber listed birds, and the groups the UK tracks"),
         })
 
         if sp_view == "One species":
@@ -6250,7 +6343,7 @@ elif page == "Species":
                       help="Most consecutive days it was recorded.")
 
             # ── Garden recording beside the reference, as on the Calibrate tab ──
-            st.subheader(f"🔊 How the {se_com} sounds")
+            st.subheader(f"How the {se_com} sounds")
             se_clips = find_clips(se_com) if available_clip_keys() else pd.DataFrame()
             clip_key = None
             # Both pickers sit in a row above the pair, so the players and spectrograms line up.
@@ -6270,7 +6363,7 @@ elif page == "Species":
                 clip_key = choices.loc[labels.index(chosen_clip), "key"]
             g_col, r_col = st.columns(2, gap="medium")
             with g_col:
-                st.caption("🏡 Your garden")
+                st.caption("Your garden")
                 if clip_key is None:
                     st.caption(f"No recordings of the {se_com} are stored yet.")
                 else:
@@ -6309,7 +6402,7 @@ elif page == "Species":
                 st.plotly_chart(style_fig(fig), width="stretch")
 
             if github_token() is not None:
-                with st.expander("✏️ Edit status or diet"):
+                with st.expander("Edit status or diet"):
                     with st.form("se_update_status"):
                         e1, e2 = st.columns(2)
                         # Keep a status that's no longer offered (e.g. an old "False Positive")
@@ -6401,7 +6494,7 @@ elif page == "Species":
                     "Confidence": st.column_config.NumberColumn(
                         "Avg confidence", format="%.2f", help="Average BirdNET confidence"),
                     "Accuracy": st.column_config.TextColumn(
-                        "Accuracy", help="From blind calibration (Data Quality → 🎯 Calibrate); blank until "
+                        "Accuracy", help="From blind calibration (Data Quality → Calibrate); blank until "
                                          f"a species has {CALIB_MIN_ANSWERED} answers."),
                 },
             )
@@ -6839,7 +6932,7 @@ elif page == "Species":
                             st.caption("Activity compared with the opposite third of days (or dry days) in the same "
                                        "month, with 95% ranges. Entries marked · show no clear difference. Compare "
                                        "with 'All birds': wind and rain also make every bird harder to hear. Method: "
-                                       "Data Quality → 📖 Methods, section 7.")
+                                       "Data Quality → Methods, section 7.")
                         else:
                             st.caption("Not enough days yet to compare their activity with the weather.")
 

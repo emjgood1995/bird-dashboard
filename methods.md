@@ -8,7 +8,7 @@ A Raspberry Pi running **BirdNET-Pi** records the garden continuously and passes
 
 **How the data reach the dashboard.** Each night the Pi uploads a compressed copy of the database at 03:30, and a selection of clips at 03:45, to cloud storage (Cloudflare R2). The dashboard reads from there. Clips are thinned to stay within the free storage allowance: up to 5 per species per day are kept for 6 months, plus the 2 least confident per species per day for 30 days, the 3 best ever per species, and every clip of species with fewer than 200 detections. A separate random sample is kept indefinitely for calibration (section 3).
 
-**Recorder uptime.** BirdNET-Pi logs detections, not when it was running, so outages are inferred. A day with no detections, or with under 20% of the median of the 15 days around it (ignoring silent days), is flagged on Data Quality → 🔍 Checks. Analyses that compare days ("Unusual this week") use only days the recorder was running normally.
+**Recorder uptime.** BirdNET-Pi logs detections, not when it was running, so outages are inferred. A day with no detections, or with under 20% of the median of the 15 days around it (ignoring silent days), is flagged on Data Quality → Checks. Analyses that compare days ("Unusual this week") use only days the recorder was running normally.
 
 ### 2. Which detections are shown
 
@@ -28,13 +28,13 @@ This follows the approach of Singer et al. (2024), who showed that species-speci
 
 **Sampling.** Each night the Pi takes a random sample of the previous day's detections, stratified by species and by six score bands of width 0.05 starting at 0.70. It takes at most 2 clips per species, per band, per day, until each band holds 25. Spreading the sample over the whole score range, and over many days, means the answers describe all of a species' detections rather than only the confident ones or one morning.
 
-**Blind listening.** On 🎯 Calibrate each clip is played next to a reference recording, with its score, date, time and that day's activity hidden, so they can't influence the answer. Each clip is answered *Yes*, *No* or *Can't tell*. *Can't tell* counts as not confirmed, as in Singer et al. (2024).
+**Blind listening.** On Calibrate each clip is played next to a reference recording, with its score, date, time and that day's activity hidden, so they can't influence the answer. Each clip is answered *Yes*, *No* or *Can't tell*. *Can't tell* counts as not confirmed, as in Singer et al. (2024).
 
 **Reference recordings and similar species.** For each species, up to six reference recordings are drawn from Wikimedia Commons, one of each kind first (song, call, alarm, flight call), because birds have several quite different calls. A collapsed **Similar species to rule out** section offers comparisons, chosen per species and never per clip, so they carry no hint about any one clip:
 - **Your own notes:** species you've said its clips really were. When answering *No*, you can optionally note what it was instead.
 - **Close relatives:** species the recorder has also picked up at this site, in the same genus first and then the same family, with the commoner species here first. Families come from GBIF's backbone taxonomy (GBIF Secretariat 2023).
 
-It stays collapsed so the main reference is heard first, which limits any nudge towards *No*. The *instead* notes build a site-specific record of what BirdNET mistakes for what (📊 Accuracy → Mistaken for). They don't enter the accuracy calculations.
+It stays collapsed so the main reference is heard first, which limits any nudge towards *No*. The *instead* notes build a site-specific record of what BirdNET mistakes for what (Accuracy → Mistaken for). They don't enter the accuracy calculations.
 
 **Weighting.** The sample deliberately takes equal numbers from each band, but real detections are not spread evenly (most score highly). Each answer is therefore weighted by the number of detections in its band divided by the number answered in that band. This is inverse-probability weighting, so the results describe the full set of detections rather than the sample.
 
@@ -53,7 +53,7 @@ It stays collapsed so the main reference is heard first, which limits any nudge 
 
 **Uncertainty.** Each proportion is reported with a 95% **Wilson score interval** (Wilson 1927), which behaves well for small samples and proportions near 0 or 1. For weighted results the interval uses **Kish's effective sample size**, (Σw)² / Σw² (Kish 1965), so unequal weights don't overstate certainty.
 
-**An honest check.** A rule chosen and tested on the same answers will look better than it really is. **5-fold cross-validation** (Stone 1974) guards against this: the rule is chosen on four-fifths of the answers and tested on the remaining fifth, five times over. The resulting held-out precision is shown on 📊 Accuracy beside the in-sample figure.
+**An honest check.** A rule chosen and tested on the same answers will look better than it really is. **5-fold cross-validation** (Stone 1974) guards against this: the rule is chosen on four-fifths of the answers and tested on the remaining fifth, five times over. The resulting held-out precision is shown on Accuracy beside the in-sample figure.
 
 **What isn't measured.** Calibration measures *precision*: of the detections kept, how many are right. It does not estimate birds that were present but never detected (false negatives), so absence from the dashboard is not evidence of absence.
 
@@ -99,7 +99,7 @@ The 95% range uses Chao's variance formula with a log-normal interval, so it can
 
 **Habitat groups.** *Community make-up → Habitat* groups species by their UK breeding habitat from BoCC5 (farmland, woodland, lowland wetland, coastal, upland, urban). These are the groupings behind the UK government's farmland, woodland and wetland bird indicators. *No single habitat* covers widespread generalists and birds that only visit outside the breeding season.
 
-**Conservation tab** (Species → 🛡️ Conservation).
+**Conservation tab** (Species → Conservation).
 - **Share of concern:** each week, the share of species heard that are Red or Amber listed.
 - **Red-list watch:** every day each Red- (or Amber-) listed species was heard this year.
 - **Aerial insect-eaters:** species with AVONET's *aerial* lifestyle and *invertivore* diet (Swift, swallows and martins). It shows when they were present, and their response to warmth, wind and rain using the weather method in section 7.
