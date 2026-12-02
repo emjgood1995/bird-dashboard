@@ -72,6 +72,13 @@ It stays collapsed so the main reference is heard first, which limits any nudge 
 - **Who's included:** a species must be heard on at least 5 of the 35 days, and be present in the earlier four weeks (brand-new arrivals appear under Comings and goings instead).
 - **Why not compare with this time last year?** That needs at least a year of data. Until then, comparing with the previous four weeks is the fairest baseline available.
 
+**Conservation headlines.**
+- **Tags:** any headline naming a Red- or Amber-listed species is tagged, e.g. "(Red-listed)".
+- **Red-listed species against usual:** the number of Red-listed species heard is compared with every same-length period on record. A headline appears when it is above the 75th or below the 25th percentile.
+- **Probably gone for the year:** a summer visitor heard on 10+ days this year is reported once the time since it was last heard is both at least 10 days and longer than any gap since it arrived. This reads the bird's own pattern, not the calendar.
+- **Diet mix:** the share of each AVONET diet group is compared with the same weeks one year earlier (needs a year of data). A change of 15 percentage points or more makes a headline.
+- **Unusual this week:** the clearest results of the comparison above become headlines too.
+
 ### 5. Trends
 
 **Diversity** is calculated from each species' share of the detections, p:
@@ -89,6 +96,13 @@ The 95% range uses Chao's variance formula with a log-normal interval, so it can
 **Migration timeline.** For summer visitors, winter visitors and passage migrants (by UK status), each species' first and last day heard is shown, with a tick for every day in between on which it was recorded:
 - Winter visitors' seasons run July to June, so a winter isn't split at New Year.
 - A species heard within two days of the start or end of the period shown is marked as already present (◀) or still present (▶), because its true arrival or departure lies outside the record.
+
+**Habitat groups.** *Community make-up → Habitat* groups species by their UK breeding habitat from BoCC5 (farmland, woodland, lowland wetland, coastal, upland, urban). These are the groupings behind the UK government's farmland, woodland and wetland bird indicators. *No single habitat* covers widespread generalists and birds that only visit outside the breeding season.
+
+**Conservation tab** (Species → 🛡️ Conservation).
+- **Share of concern:** each week, the share of species heard that are Red or Amber listed.
+- **Red-list watch:** every day each Red- (or Amber-) listed species was heard this year.
+- **Aerial insect-eaters:** species with AVONET's *aerial* lifestyle and *invertivore* diet (Swift, swallows and martins). It shows when they were present, and their response to warmth, wind and rain using the weather method in section 7.
 
 ### 6. Daily rhythms
 
@@ -163,7 +177,14 @@ AVONET was adopted wholesale, rather than mixed with judgements, so the categori
 
 No published dataset gives UK seasonal status directly. Residency was reviewed by hand, prompted by AVONET's migration field, which describes each species' whole world range.
 
-**Conservation status** is the species' listing in **Birds of Conservation Concern 5** (Stanbury et al. 2021): *Red* (highest concern), *Amber*, *Green* or *Former breeder*. Species the review didn't assess are shown as *Not assessed*.
+**Conservation status** is the species' listing in **Birds of Conservation Concern 5** (Stanbury et al. 2021), the UK's joint review by the BTO, RSPB, JNCC and others. Each species that breeds or winters here is scored on its historical decline, recent population and range trends, population size, localisation, international importance, and global and European threat status:
+- **Red:** highest concern. Mostly species whose UK numbers or range have roughly halved in recent decades; also severe historical declines that haven't recovered, and globally threatened species.
+- **Amber:** moderate concern, for example a moderate decline, recovery from an earlier decline, a rare or very localised UK population, a large share of the European population living here, or concern at European level.
+- **Green:** assessed and not meeting any Red or Amber criterion.
+- **Former breeder:** used to breed regularly in the UK but no longer does (for example Golden Oriole), so not placed on a list.
+- **Not assessed:** not part of the review, mainly rare vagrants and introduced species.
+
+The exact numerical thresholds for each criterion are set out in Stanbury et al. (2021).
 
 **How the checks are done.** `scripts/validate_species_tables.py` re-runs the comparison and writes `reference_data/species_validation.csv`; `scripts/fetch_reference_data.py` re-downloads the source files. Species without a status are listed as *Review Recording* until one is set. Status and conservation are used for grouping and colour; they only hide species if you choose a status filter in the sidebar.
 

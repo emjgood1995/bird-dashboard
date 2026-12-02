@@ -1,0 +1,2176 @@
+{
+ "Acanthis cabaret": {
+  "lifestyle": "Generalist"
+ },
+ "Acanthis flammea": {
+  "habitat": "Woodland",
+  "lifestyle": "Generalist"
+ },
+ "Acanthis hornemanni": {
+  "lifestyle": "Generalist"
+ },
+ "Accipiter gentilis": {
+  "habitat": "Woodland",
+  "lifestyle": "Generalist"
+ },
+ "Accipiter nisus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Acrocephalus agricola": {
+  "lifestyle": "Insessorial"
+ },
+ "Acrocephalus arundinaceus": {
+  "lifestyle": "Insessorial"
+ },
+ "Acrocephalus dumetorum": {
+  "lifestyle": "Insessorial"
+ },
+ "Acrocephalus paludicola": {
+  "lifestyle": "Insessorial"
+ },
+ "Acrocephalus palustris": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Insessorial"
+ },
+ "Acrocephalus schoenobaenus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Insessorial"
+ },
+ "Acrocephalus scirpaceus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Insessorial"
+ },
+ "Actitis hypoleucos": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Actitis macularius": {
+  "lifestyle": "Terrestrial"
+ },
+ "Aegithalos caudatus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Aegolius funereus": {
+  "lifestyle": "Insessorial"
+ },
+ "Agelaius phoeniceus": {
+  "lifestyle": "Generalist"
+ },
+ "Aix galericulata": {
+  "lifestyle": "Generalist"
+ },
+ "Alauda arvensis": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Alauda leucoptera": {
+  "lifestyle": "Terrestrial"
+ },
+ "Alca torda": {
+  "habitat": "Coastal",
+  "lifestyle": "Aquatic"
+ },
+ "Alcedo atthis": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Insessorial"
+ },
+ "Alectoris rufa": {
+  "lifestyle": "Terrestrial"
+ },
+ "Alle alle": {
+  "habitat": "Coastal",
+  "lifestyle": "Aquatic"
+ },
+ "Alopochen aegyptiaca": {
+  "lifestyle": "Generalist"
+ },
+ "Amazona oratrix": {
+  "lifestyle": "Insessorial"
+ },
+ "Anarhynchus alexandrinus": {
+  "habitat": "No single habitat"
+ },
+ "Anas acuta": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Anas carolinensis": {
+  "lifestyle": "Aquatic"
+ },
+ "Anas crecca": {
+  "habitat": "Upland",
+  "lifestyle": "Aquatic"
+ },
+ "Anas platyrhynchos": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Anas rubripes": {
+  "lifestyle": "Aquatic"
+ },
+ "Anser albifrons": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Anser anser": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Anser brachyrhynchus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Anser caerulescens": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anser erythropus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anser fabalis": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Anser rossii": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anser serrirostris": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus campestris": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus cervinus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus godlewskii": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus gustavi": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus hodgsoni": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus petrosus": {
+  "habitat": "Coastal",
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus pratensis": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus richardi": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus rubescens": {
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus spinoletta": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Anthus trivialis": {
+  "habitat": "Woodland",
+  "lifestyle": "Terrestrial"
+ },
+ "Antigone canadensis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Apus affinis": {
+  "lifestyle": "Aerial"
+ },
+ "Apus apus": {
+  "habitat": "Urban",
+  "lifestyle": "Aerial"
+ },
+ "Apus caffer": {
+  "lifestyle": "Aerial"
+ },
+ "Apus melba": {
+  "lifestyle": "Aerial"
+ },
+ "Apus pacificus": {
+  "lifestyle": "Aerial"
+ },
+ "Apus pallidus": {
+  "lifestyle": "Aerial"
+ },
+ "Aquila chrysaetos": {
+  "habitat": "Upland",
+  "lifestyle": "Aerial"
+ },
+ "Ardea alba": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Ardea cinerea": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Ardea herodias": {
+  "lifestyle": "Terrestrial"
+ },
+ "Ardea purpurea": {
+  "lifestyle": "Terrestrial"
+ },
+ "Ardenna gravis": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aerial"
+ },
+ "Ardenna grisea": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Ardeola bacchus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Ardeola ralloides": {
+  "lifestyle": "Terrestrial"
+ },
+ "Arenaria interpres": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Arundinax aedon": {
+  "lifestyle": "Insessorial"
+ },
+ "Asio flammeus": {
+  "habitat": "Upland",
+  "lifestyle": "Aerial"
+ },
+ "Asio otus": {
+  "habitat": "Woodland",
+  "lifestyle": "Aerial"
+ },
+ "Athene noctua": {
+  "lifestyle": "Insessorial"
+ },
+ "Aythya affinis": {
+  "lifestyle": "Aquatic"
+ },
+ "Aythya americana": {
+  "lifestyle": "Aquatic"
+ },
+ "Aythya collaris": {
+  "lifestyle": "Aquatic"
+ },
+ "Aythya ferina": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Aythya fuligula": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Aythya marila": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aquatic"
+ },
+ "Aythya nyroca": {
+  "lifestyle": "Aquatic"
+ },
+ "Aythya valisineria": {
+  "lifestyle": "Aquatic"
+ },
+ "Bartramia longicauda": {
+  "lifestyle": "Terrestrial"
+ },
+ "Bombycilla cedrorum": {
+  "lifestyle": "Insessorial"
+ },
+ "Bombycilla garrulus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Insessorial"
+ },
+ "Botaurus lentiginosus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Botaurus stellaris": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Brachyramphus perdix": {
+  "lifestyle": "Aquatic"
+ },
+ "Branta bernicla": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Branta canadensis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Branta hutchinsii": {
+  "lifestyle": "Terrestrial"
+ },
+ "Branta leucopsis": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Branta ruficollis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Bubo bubo": {
+  "lifestyle": "Insessorial"
+ },
+ "Bubo scandiacus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Insessorial"
+ },
+ "Bubulcus ibis": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Bucanetes githagineus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Bucephala albeola": {
+  "lifestyle": "Aquatic"
+ },
+ "Bucephala clangula": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Bucephala islandica": {
+  "lifestyle": "Aquatic"
+ },
+ "Burhinus oedicnemus": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Buteo buteo": {
+  "habitat": "Upland",
+  "lifestyle": "Insessorial"
+ },
+ "Buteo lagopus": {
+  "lifestyle": "Insessorial"
+ },
+ "Butorides virescens": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calandrella brachydactyla": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calcarius lapponicus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris acuminata": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris alba": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris alpina": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris bairdii": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris canutus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris falcinellus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris ferruginea": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris fuscicollis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris himantopus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris maritima": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris mauri": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris melanotos": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris minuta": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris minutilla": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris pugnax": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris pusilla": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris ruficollis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris subminuta": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris subruficollis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris temminckii": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Calidris tenuirostris": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calliope calliope": {
+  "lifestyle": "Terrestrial"
+ },
+ "Calonectris borealis": {
+  "lifestyle": "Generalist"
+ },
+ "Calonectris diomedea": {
+  "lifestyle": "Generalist"
+ },
+ "Caprimulgus aegyptius": {
+  "lifestyle": "Aerial"
+ },
+ "Caprimulgus europaeus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aerial"
+ },
+ "Caprimulgus ruficollis": {
+  "lifestyle": "Aerial"
+ },
+ "Cardellina canadensis": {
+  "lifestyle": "Insessorial"
+ },
+ "Cardellina pusilla": {
+  "lifestyle": "Insessorial"
+ },
+ "Carduelis carduelis": {
+  "habitat": "Farmland",
+  "lifestyle": "Insessorial"
+ },
+ "Carduelis citrinella": {
+  "lifestyle": "Generalist"
+ },
+ "Carpodacus erythrinus": {
+  "lifestyle": "Insessorial"
+ },
+ "Catharus fuscescens": {
+  "lifestyle": "Terrestrial"
+ },
+ "Catharus guttatus": {
+  "lifestyle": "Generalist"
+ },
+ "Catharus minimus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Catharus ustulatus": {
+  "lifestyle": "Insessorial"
+ },
+ "Cecropis daurica": {
+  "lifestyle": "Aerial"
+ },
+ "Cepphus grylle": {
+  "habitat": "Coastal",
+  "lifestyle": "Aquatic"
+ },
+ "Cercotrichas galactotes": {
+  "lifestyle": "Generalist"
+ },
+ "Certhia brachydactyla": {
+  "habitat": "No single habitat",
+  "lifestyle": "Insessorial"
+ },
+ "Certhia familiaris": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Cettia cetti": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Generalist"
+ },
+ "Chaetura pelagica": {
+  "lifestyle": "Aerial"
+ },
+ "Charadrius dubius": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Charadrius hiaticula": {
+  "habitat": "Coastal",
+  "lifestyle": "Terrestrial"
+ },
+ "Charadrius semipalmatus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Charadrius vociferus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Chlamydotis macqueenii": {
+  "lifestyle": "Terrestrial"
+ },
+ "Chlidonias leucopterus": {
+  "lifestyle": "Aerial"
+ },
+ "Chlidonias niger": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aerial"
+ },
+ "Chloris chloris": {
+  "habitat": "Farmland",
+  "lifestyle": "Generalist"
+ },
+ "Chondestes grammacus": {
+  "lifestyle": "Generalist"
+ },
+ "Chordeiles minor": {
+  "lifestyle": "Aerial"
+ },
+ "Chroicocephalus genei": {
+  "lifestyle": "Generalist"
+ },
+ "Chroicocephalus philadelphia": {
+  "lifestyle": "Aerial"
+ },
+ "Chroicocephalus ridibundus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Chrysolophus amherstiae": {
+  "lifestyle": "Terrestrial"
+ },
+ "Chrysolophus pictus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Ciconia ciconia": {
+  "lifestyle": "Terrestrial"
+ },
+ "Ciconia nigra": {
+  "lifestyle": "Terrestrial"
+ },
+ "Cinclus cinclus": {
+  "habitat": "Upland",
+  "lifestyle": "Generalist"
+ },
+ "Circaetus gallicus": {
+  "lifestyle": "Aerial"
+ },
+ "Circus aeruginosus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aerial"
+ },
+ "Circus cyaneus": {
+  "habitat": "Upland",
+  "lifestyle": "Aerial"
+ },
+ "Circus hudsonius": {
+  "lifestyle": "Aerial"
+ },
+ "Circus macrourus": {
+  "lifestyle": "Aerial"
+ },
+ "Circus pygargus": {
+  "habitat": "Farmland",
+  "lifestyle": "Aerial"
+ },
+ "Cisticola juncidis": {
+  "lifestyle": "Generalist"
+ },
+ "Clamator glandarius": {
+  "lifestyle": "Insessorial"
+ },
+ "Clanga clanga": {
+  "lifestyle": "Generalist"
+ },
+ "Clangula hyemalis": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aquatic"
+ },
+ "Coccothraustes coccothraustes": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Coccyzus americanus": {
+  "lifestyle": "Insessorial"
+ },
+ "Coccyzus erythropthalmus": {
+  "lifestyle": "Insessorial"
+ },
+ "Coloeus monedula": {
+  "habitat": "Farmland"
+ },
+ "Columba livia": {
+  "habitat": "Urban",
+  "lifestyle": "Terrestrial"
+ },
+ "Columba oenas": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Columba palumbus": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Coracias garrulus": {
+  "lifestyle": "Insessorial"
+ },
+ "Corthylio calendula": {
+  "lifestyle": "Insessorial"
+ },
+ "Corvus corax": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Corvus cornix": {
+  "lifestyle": "Terrestrial"
+ },
+ "Corvus corone": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Corvus frugilegus": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Corvus monedula": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Coturnix coturnix": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Crex crex": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Cuculus canorus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Insessorial"
+ },
+ "Curruca cantillans": {
+  "lifestyle": "Insessorial"
+ },
+ "Curruca communis": {
+  "habitat": "Farmland",
+  "lifestyle": "Insessorial"
+ },
+ "Curruca conspicillata": {
+  "lifestyle": "Insessorial"
+ },
+ "Curruca curruca": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Curruca iberiae": {
+  "lifestyle": "Insessorial"
+ },
+ "Curruca melanocephala": {
+  "lifestyle": "Insessorial"
+ },
+ "Curruca nana": {
+  "lifestyle": "Insessorial"
+ },
+ "Curruca nisoria": {
+  "lifestyle": "Insessorial"
+ },
+ "Curruca ruppeli": {
+  "lifestyle": "Insessorial"
+ },
+ "Curruca sarda": {
+  "lifestyle": "Insessorial"
+ },
+ "Curruca subalpina": {
+  "lifestyle": "Insessorial"
+ },
+ "Curruca undata": {
+  "habitat": "No single habitat",
+  "lifestyle": "Insessorial"
+ },
+ "Cursorius cursor": {
+  "lifestyle": "Terrestrial"
+ },
+ "Cyanistes caeruleus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Cygnus columbianus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aquatic"
+ },
+ "Cygnus cygnus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aquatic"
+ },
+ "Cygnus olor": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Delichon urbicum": {
+  "habitat": "Urban",
+  "lifestyle": "Aerial"
+ },
+ "Dendrocopos major": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Dolichonyx oryzivorus": {
+  "lifestyle": "Generalist"
+ },
+ "Dryobates minor": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Dumetella carolinensis": {
+  "lifestyle": "Insessorial"
+ },
+ "Egretta garzetta": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Egretta thula": {
+  "lifestyle": "Terrestrial"
+ },
+ "Elanus caeruleus": {
+  "lifestyle": "Aerial"
+ },
+ "Emberiza aureola": {
+  "lifestyle": "Generalist"
+ },
+ "Emberiza bruniceps": {
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza caesia": {
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza calandra": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza chrysophrys": {
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza cia": {
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza cirlus": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza citrinella": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza fucata": {
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza hortulana": {
+  "lifestyle": "Generalist"
+ },
+ "Emberiza leucocephalos": {
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza melanocephala": {
+  "lifestyle": "Generalist"
+ },
+ "Emberiza pallasi": {
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza pusilla": {
+  "lifestyle": "Generalist"
+ },
+ "Emberiza rustica": {
+  "lifestyle": "Generalist"
+ },
+ "Emberiza rutila": {
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza schoeniclus": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Emberiza spodocephala": {
+  "lifestyle": "Terrestrial"
+ },
+ "Empidonax alnorum": {
+  "lifestyle": "Insessorial"
+ },
+ "Empidonax flaviventris": {
+  "lifestyle": "Insessorial"
+ },
+ "Empidonax virescens": {
+  "lifestyle": "Insessorial"
+ },
+ "Eremophila alpestris": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Erithacus rubecula": {
+  "habitat": "Woodland",
+  "lifestyle": "Generalist"
+ },
+ "Eudromias morinellus": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Falco amurensis": {
+  "lifestyle": "Insessorial"
+ },
+ "Falco columbarius": {
+  "habitat": "Upland",
+  "lifestyle": "Aerial"
+ },
+ "Falco eleonorae": {
+  "lifestyle": "Aerial"
+ },
+ "Falco naumanni": {
+  "lifestyle": "Generalist"
+ },
+ "Falco peregrinus": {
+  "habitat": "Upland",
+  "lifestyle": "Aerial"
+ },
+ "Falco rusticolus": {
+  "lifestyle": "Aerial"
+ },
+ "Falco sparverius": {
+  "lifestyle": "Insessorial"
+ },
+ "Falco subbuteo": {
+  "habitat": "Farmland",
+  "lifestyle": "Aerial"
+ },
+ "Falco tinnunculus": {
+  "habitat": "Farmland",
+  "lifestyle": "Aerial"
+ },
+ "Falco vespertinus": {
+  "lifestyle": "Aerial"
+ },
+ "Ficedula albicilla": {
+  "lifestyle": "Insessorial"
+ },
+ "Ficedula albicollis": {
+  "lifestyle": "Insessorial"
+ },
+ "Ficedula hypoleuca": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Ficedula parva": {
+  "lifestyle": "Insessorial"
+ },
+ "Fratercula arctica": {
+  "habitat": "Coastal",
+  "lifestyle": "Aquatic"
+ },
+ "Fratercula cirrhata": {
+  "lifestyle": "Aquatic"
+ },
+ "Fregata aquila": {
+  "lifestyle": "Aerial"
+ },
+ "Fregata magnificens": {
+  "lifestyle": "Aerial"
+ },
+ "Fringilla coelebs": {
+  "habitat": "Woodland",
+  "lifestyle": "Generalist"
+ },
+ "Fringilla montifringilla": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Fulica americana": {
+  "lifestyle": "Aquatic"
+ },
+ "Fulica atra": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Generalist"
+ },
+ "Fulmarus glacialis": {
+  "habitat": "Coastal",
+  "lifestyle": "Aquatic"
+ },
+ "Galerida cristata": {
+  "lifestyle": "Terrestrial"
+ },
+ "Gallinago delicata": {
+  "lifestyle": "Terrestrial"
+ },
+ "Gallinago gallinago": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Gallinago media": {
+  "lifestyle": "Terrestrial"
+ },
+ "Gallinula chloropus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Garrulus glandarius": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Gavia adamsii": {
+  "lifestyle": "Aquatic"
+ },
+ "Gavia arctica": {
+  "habitat": "Upland",
+  "lifestyle": "Aquatic"
+ },
+ "Gavia immer": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aquatic"
+ },
+ "Gavia pacifica": {
+  "lifestyle": "Aquatic"
+ },
+ "Gavia stellata": {
+  "habitat": "Upland",
+  "lifestyle": "Aquatic"
+ },
+ "Gelochelidon nilotica": {
+  "lifestyle": "Aerial"
+ },
+ "Geokichla sibirica": {
+  "lifestyle": "Terrestrial"
+ },
+ "Geothlypis trichas": {
+  "lifestyle": "Insessorial"
+ },
+ "Glareola maldivarum": {
+  "lifestyle": "Aerial"
+ },
+ "Glareola nordmanni": {
+  "lifestyle": "Aerial"
+ },
+ "Glareola pratincola": {
+  "lifestyle": "Aerial"
+ },
+ "Grus grus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Gulosus aristotelis": {
+  "habitat": "Coastal",
+  "lifestyle": "Aquatic"
+ },
+ "Haematopus ostralegus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Haliaeetus albicilla": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Helopsaltes certhiola": {
+  "lifestyle": "Insessorial"
+ },
+ "Hesperiphona vespertina": {
+  "lifestyle": "Insessorial"
+ },
+ "Himantopus himantopus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Hippolais icterina": {
+  "lifestyle": "Insessorial"
+ },
+ "Hippolais olivetorum": {
+  "lifestyle": "Insessorial"
+ },
+ "Hippolais polyglotta": {
+  "lifestyle": "Insessorial"
+ },
+ "Hirundapus caudacutus": {
+  "lifestyle": "Aerial"
+ },
+ "Hirundo rustica": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aerial"
+ },
+ "Histrionicus histrionicus": {
+  "lifestyle": "Aquatic"
+ },
+ "Hydrobates castro": {
+  "lifestyle": "Aerial"
+ },
+ "Hydrobates leucorhous": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Hydrobates monorhis": {
+  "lifestyle": "Aerial"
+ },
+ "Hydrobates pelagicus": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Hydrocoloeus minutus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Hydroprogne caspia": {
+  "lifestyle": "Aerial"
+ },
+ "Hylocichla mustelina": {
+  "lifestyle": "Generalist"
+ },
+ "Ichthyaetus audouinii": {
+  "lifestyle": "Aerial"
+ },
+ "Ichthyaetus ichthyaetus": {
+  "lifestyle": "Generalist"
+ },
+ "Ichthyaetus melanocephalus": {
+  "habitat": "Coastal",
+  "lifestyle": "Generalist"
+ },
+ "Icterus galbula": {
+  "lifestyle": "Insessorial"
+ },
+ "Iduna caligata": {
+  "lifestyle": "Insessorial"
+ },
+ "Iduna opaca": {
+  "lifestyle": "Insessorial"
+ },
+ "Iduna pallida": {
+  "lifestyle": "Insessorial"
+ },
+ "Iduna rama": {
+  "lifestyle": "Insessorial"
+ },
+ "Irania gutturalis": {
+  "lifestyle": "Insessorial"
+ },
+ "Ixobrychus exilis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Ixobrychus minutus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Ixoreus naevius": {
+  "lifestyle": "Generalist"
+ },
+ "Jynx torquilla": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Lagopus muta": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Lagopus scotica": {
+  "habitat": "Upland"
+ },
+ "Lanius collurio": {
+  "habitat": "No single habitat",
+  "lifestyle": "Insessorial"
+ },
+ "Lanius cristatus": {
+  "lifestyle": "Insessorial"
+ },
+ "Lanius excubitor": {
+  "lifestyle": "Insessorial"
+ },
+ "Lanius isabellinus": {
+  "lifestyle": "Insessorial"
+ },
+ "Lanius minor": {
+  "lifestyle": "Insessorial"
+ },
+ "Lanius nubicus": {
+  "lifestyle": "Insessorial"
+ },
+ "Lanius phoenicuroides": {
+  "lifestyle": "Insessorial"
+ },
+ "Lanius schach": {
+  "lifestyle": "Insessorial"
+ },
+ "Lanius senator": {
+  "lifestyle": "Insessorial"
+ },
+ "Larus argentatus": {
+  "habitat": "Coastal",
+  "lifestyle": "Generalist"
+ },
+ "Larus cachinnans": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Larus canus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Larus delawarensis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Larus dominicanus": {
+  "lifestyle": "Generalist"
+ },
+ "Larus fuscus": {
+  "habitat": "Coastal",
+  "lifestyle": "Generalist"
+ },
+ "Larus glaucescens": {
+  "lifestyle": "Generalist"
+ },
+ "Larus glaucoides": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Larus hyperboreus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Larus marinus": {
+  "habitat": "Coastal",
+  "lifestyle": "Terrestrial"
+ },
+ "Larus michahellis": {
+  "habitat": "Coastal",
+  "lifestyle": "Generalist"
+ },
+ "Larus schistisagus": {
+  "lifestyle": "Generalist"
+ },
+ "Larus smithsonianus": {
+  "lifestyle": "Generalist"
+ },
+ "Larvivora sibilans": {
+  "lifestyle": "Terrestrial"
+ },
+ "Leiothlypis peregrina": {
+  "lifestyle": "Insessorial"
+ },
+ "Leucophaeus atricilla": {
+  "lifestyle": "Aerial"
+ },
+ "Leucophaeus pipixcan": {
+  "lifestyle": "Generalist"
+ },
+ "Limnodromus griseus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Limnodromus scolopaceus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Limosa haemastica": {
+  "lifestyle": "Terrestrial"
+ },
+ "Limosa lapponica": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Limosa limosa": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Linaria cannabina": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Linaria flavirostris": {
+  "habitat": "Upland",
+  "lifestyle": "Insessorial"
+ },
+ "Locustella fluviatilis": {
+  "lifestyle": "Generalist"
+ },
+ "Locustella lanceolata": {
+  "lifestyle": "Generalist"
+ },
+ "Locustella luscinioides": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Generalist"
+ },
+ "Locustella naevia": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Lophodytes cucullatus": {
+  "lifestyle": "Aquatic"
+ },
+ "Lophophanes cristatus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Loxia curvirostra": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Loxia leucoptera": {
+  "lifestyle": "Insessorial"
+ },
+ "Loxia pytyopsittacus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Loxia scotica": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Lullula arborea": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Luscinia luscinia": {
+  "lifestyle": "Generalist"
+ },
+ "Luscinia megarhynchos": {
+  "habitat": "Woodland",
+  "lifestyle": "Generalist"
+ },
+ "Luscinia svecica": {
+  "lifestyle": "Generalist"
+ },
+ "Lymnocryptes minimus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Lyrurus tetrix": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Mareca americana": {
+  "lifestyle": "Terrestrial"
+ },
+ "Mareca falcata": {
+  "lifestyle": "Aquatic"
+ },
+ "Mareca penelope": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Mareca strepera": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Megaceryle alcyon": {
+  "lifestyle": "Insessorial"
+ },
+ "Melanitta americana": {
+  "lifestyle": "Aquatic"
+ },
+ "Melanitta deglandi": {
+  "lifestyle": "Aquatic"
+ },
+ "Melanitta fusca": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aquatic"
+ },
+ "Melanitta nigra": {
+  "habitat": "Upland",
+  "lifestyle": "Aquatic"
+ },
+ "Melanitta perspicillata": {
+  "lifestyle": "Aquatic"
+ },
+ "Melanitta stejnegeri": {
+  "lifestyle": "Aquatic"
+ },
+ "Melanocorypha bimaculata": {
+  "lifestyle": "Terrestrial"
+ },
+ "Melanocorypha calandra": {
+  "lifestyle": "Terrestrial"
+ },
+ "Melanocorypha yeltoniensis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Melospiza melodia": {
+  "lifestyle": "Generalist"
+ },
+ "Mergellus albellus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aquatic"
+ },
+ "Mergus merganser": {
+  "habitat": "Upland",
+  "lifestyle": "Aquatic"
+ },
+ "Mergus serrator": {
+  "habitat": "Upland",
+  "lifestyle": "Aquatic"
+ },
+ "Merops apiaster": {
+  "lifestyle": "Insessorial"
+ },
+ "Merops persicus": {
+  "lifestyle": "Insessorial"
+ },
+ "Milvus migrans": {
+  "lifestyle": "Aerial"
+ },
+ "Milvus milvus": {
+  "habitat": "Upland",
+  "lifestyle": "Generalist"
+ },
+ "Mimus polyglottos": {
+  "lifestyle": "Generalist"
+ },
+ "Mniotilta varia": {
+  "lifestyle": "Insessorial"
+ },
+ "Molothrus ater": {
+  "lifestyle": "Terrestrial"
+ },
+ "Monticola saxatilis": {
+  "lifestyle": "Insessorial"
+ },
+ "Monticola solitarius": {
+  "lifestyle": "Insessorial"
+ },
+ "Morus bassanus": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Motacilla alba": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Motacilla cinerea": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Motacilla citreola": {
+  "lifestyle": "Terrestrial"
+ },
+ "Motacilla flava": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Motacilla tschutschensis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Muscicapa dauurica": {
+  "lifestyle": "Insessorial"
+ },
+ "Muscicapa striata": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Nannopterum auritum": {
+  "lifestyle": "Aquatic"
+ },
+ "Neophron percnopterus": {
+  "lifestyle": "Generalist"
+ },
+ "Netta rufina": {
+  "lifestyle": "Aquatic"
+ },
+ "Nucifraga caryocatactes": {
+  "lifestyle": "Insessorial"
+ },
+ "Numenius arquata": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Numenius borealis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Numenius minutus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Numenius phaeopus": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Nycticorax nycticorax": {
+  "lifestyle": "Terrestrial"
+ },
+ "Oceanites oceanicus": {
+  "lifestyle": "Aerial"
+ },
+ "Oenanthe deserti": {
+  "lifestyle": "Insessorial"
+ },
+ "Oenanthe hispanica": {
+  "lifestyle": "Insessorial"
+ },
+ "Oenanthe isabellina": {
+  "lifestyle": "Insessorial"
+ },
+ "Oenanthe leucopyga": {
+  "lifestyle": "Insessorial"
+ },
+ "Oenanthe melanoleuca": {
+  "lifestyle": "Insessorial"
+ },
+ "Oenanthe oenanthe": {
+  "habitat": "Upland",
+  "lifestyle": "Insessorial"
+ },
+ "Oenanthe pleschanka": {
+  "lifestyle": "Insessorial"
+ },
+ "Onychoprion anaethetus": {
+  "lifestyle": "Aerial"
+ },
+ "Oriolus oriolus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Otis tarda": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Otus scops": {
+  "lifestyle": "Insessorial"
+ },
+ "Oxyura jamaicensis": {
+  "lifestyle": "Aquatic"
+ },
+ "Pagophila eburnea": {
+  "lifestyle": "Aerial"
+ },
+ "Pandion haliaetus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aerial"
+ },
+ "Panurus biarmicus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Insessorial"
+ },
+ "Parkesia noveboracensis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Parus major": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Passer domesticus": {
+  "habitat": "Urban",
+  "lifestyle": "Terrestrial"
+ },
+ "Passer hispaniolensis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Passer montanus": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Passerculus sandwichensis": {
+  "lifestyle": "Generalist"
+ },
+ "Passerina cyanea": {
+  "lifestyle": "Terrestrial"
+ },
+ "Pastor roseus": {
+  "lifestyle": "Insessorial"
+ },
+ "Pelagodroma marina": {
+  "lifestyle": "Aerial"
+ },
+ "Pelecanus crispus": {
+  "lifestyle": "Aquatic"
+ },
+ "Perdix perdix": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Periparus ater": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Pernis apivorus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Petrochelidon pyrrhonota": {
+  "lifestyle": "Aerial"
+ },
+ "Petronia petronia": {
+  "lifestyle": "Terrestrial"
+ },
+ "Phaethon aethereus": {
+  "lifestyle": "Aerial"
+ },
+ "Phalacrocorax carbo": {
+  "habitat": "Coastal",
+  "lifestyle": "Aquatic"
+ },
+ "Phalaropus lobatus": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Phalaropus tricolor": {
+  "lifestyle": "Terrestrial"
+ },
+ "Phasianus colchicus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Pheucticus ludovicianus": {
+  "lifestyle": "Insessorial"
+ },
+ "Phoenicurus moussieri": {
+  "lifestyle": "Insessorial"
+ },
+ "Phoenicurus ochruros": {
+  "habitat": "Urban",
+  "lifestyle": "Insessorial"
+ },
+ "Phoenicurus phoenicurus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus bonelli": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus borealis": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus collybita": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus coronatus": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus fuscatus": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus griseolus": {
+  "lifestyle": "Generalist"
+ },
+ "Phylloscopus humei": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus ibericus": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus inornatus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus nitidus": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus orientalis": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus plumbeitarsus": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus proregulus": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus schwarzi": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus sibilatrix": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus tenellipes": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus trochiloides": {
+  "lifestyle": "Insessorial"
+ },
+ "Phylloscopus trochilus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Pica pica": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Picoides tridactylus": {
+  "lifestyle": "Insessorial"
+ },
+ "Picus viridis": {
+  "habitat": "Woodland",
+  "lifestyle": "Terrestrial"
+ },
+ "Pinguinus impennis": {
+  "habitat": "No single habitat"
+ },
+ "Pinicola enucleator": {
+  "lifestyle": "Insessorial"
+ },
+ "Pipilo erythrophthalmus": {
+  "lifestyle": "Generalist"
+ },
+ "Piranga olivacea": {
+  "lifestyle": "Insessorial"
+ },
+ "Piranga rubra": {
+  "lifestyle": "Insessorial"
+ },
+ "Platalea leucorodia": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Plectrophenax nivalis": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Plegadis falcinellus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Pluvialis apricaria": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Pluvialis dominica": {
+  "lifestyle": "Terrestrial"
+ },
+ "Pluvialis fulva": {
+  "lifestyle": "Terrestrial"
+ },
+ "Pluvialis squatarola": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Podiceps auritus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Podiceps cristatus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Podiceps grisegena": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aquatic"
+ },
+ "Podiceps nigricollis": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Podilymbus podiceps": {
+  "lifestyle": "Aquatic"
+ },
+ "Poecile montana": {
+  "habitat": "Woodland"
+ },
+ "Poecile montanus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Poecile palustris": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Polysticta stelleri": {
+  "lifestyle": "Aquatic"
+ },
+ "Porphyrio alleni": {
+  "lifestyle": "Terrestrial"
+ },
+ "Porphyrio martinicus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Porphyrio porphyrio": {
+  "lifestyle": "Terrestrial"
+ },
+ "Porzana carolina": {
+  "lifestyle": "Terrestrial"
+ },
+ "Porzana porzana": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Procellaria aequinoctialis": {
+  "lifestyle": "Aquatic"
+ },
+ "Progne subis": {
+  "lifestyle": "Aerial"
+ },
+ "Prunella collaris": {
+  "lifestyle": "Terrestrial"
+ },
+ "Prunella modularis": {
+  "habitat": "Woodland",
+  "lifestyle": "Terrestrial"
+ },
+ "Prunella montanella": {
+  "lifestyle": "Terrestrial"
+ },
+ "Psittacula krameri": {
+  "lifestyle": "Insessorial"
+ },
+ "Pterodroma feae": {
+  "lifestyle": "Generalist"
+ },
+ "Pterodroma hasitata": {
+  "lifestyle": "Generalist"
+ },
+ "Pterodroma madeira": {
+  "lifestyle": "Generalist"
+ },
+ "Pterodroma mollis": {
+  "lifestyle": "Generalist"
+ },
+ "Ptyonoprogne rupestris": {
+  "lifestyle": "Aerial"
+ },
+ "Puffinus baroli": {
+  "lifestyle": "Aquatic"
+ },
+ "Puffinus mauretanicus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Puffinus puffinus": {
+  "habitat": "Coastal",
+  "lifestyle": "Generalist"
+ },
+ "Puffinus yelkouan": {
+  "lifestyle": "Generalist"
+ },
+ "Pyrrhocorax pyrrhocorax": {
+  "habitat": "Coastal",
+  "lifestyle": "Terrestrial"
+ },
+ "Pyrrhula pyrrhula": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Rallus aquaticus": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Terrestrial"
+ },
+ "Recurvirostra avosetta": {
+  "habitat": "Coastal",
+  "lifestyle": "Terrestrial"
+ },
+ "Regulus ignicapilla": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Regulus ignicapillus": {
+  "habitat": "Woodland"
+ },
+ "Regulus regulus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Remiz pendulinus": {
+  "lifestyle": "Insessorial"
+ },
+ "Rhodostethia rosea": {
+  "lifestyle": "Aerial"
+ },
+ "Riparia riparia": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aerial"
+ },
+ "Rissa tridactyla": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Saxicola maurus": {
+  "lifestyle": "Insessorial"
+ },
+ "Saxicola rubetra": {
+  "habitat": "Upland",
+  "lifestyle": "Insessorial"
+ },
+ "Saxicola rubicola": {
+  "habitat": "No single habitat",
+  "lifestyle": "Insessorial"
+ },
+ "Saxicola stejnegeri": {
+  "lifestyle": "Insessorial"
+ },
+ "Sayornis phoebe": {
+  "lifestyle": "Insessorial"
+ },
+ "Scolopax rusticola": {
+  "habitat": "Woodland",
+  "lifestyle": "Terrestrial"
+ },
+ "Seiurus aurocapilla": {
+  "lifestyle": "Terrestrial"
+ },
+ "Serinus serinus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Generalist"
+ },
+ "Setophaga americana": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga castanea": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga citrina": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga coronata": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga fusca": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga magnolia": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga pensylvanica": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga petechia": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga ruticilla": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga striata": {
+  "lifestyle": "Insessorial"
+ },
+ "Setophaga tigrina": {
+  "lifestyle": "Insessorial"
+ },
+ "Sibirionetta formosa": {
+  "lifestyle": "Aquatic"
+ },
+ "Sitta canadensis": {
+  "lifestyle": "Insessorial"
+ },
+ "Sitta europaea": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Somateria mollissima": {
+  "habitat": "Coastal",
+  "lifestyle": "Aquatic"
+ },
+ "Somateria spectabilis": {
+  "lifestyle": "Aquatic"
+ },
+ "Spatula clypeata": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Spatula discors": {
+  "lifestyle": "Aquatic"
+ },
+ "Spatula querquedula": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Sphyrapicus varius": {
+  "lifestyle": "Insessorial"
+ },
+ "Spinus spinus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Stercorarius longicaudus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aerial"
+ },
+ "Stercorarius maccormicki": {
+  "lifestyle": "Aerial"
+ },
+ "Stercorarius parasiticus": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Stercorarius pomarinus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aerial"
+ },
+ "Stercorarius skua": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Sterna dougallii": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Sterna forsteri": {
+  "lifestyle": "Aerial"
+ },
+ "Sterna hirundo": {
+  "habitat": "No single habitat",
+  "lifestyle": "Aerial"
+ },
+ "Sterna paradisaea": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Sternula albifrons": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Sternula antillarum": {
+  "lifestyle": "Aerial"
+ },
+ "Streptopelia decaocto": {
+  "habitat": "Urban",
+  "lifestyle": "Terrestrial"
+ },
+ "Streptopelia orientalis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Streptopelia turtur": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Strix aluco": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Strix uralensis": {
+  "lifestyle": "Insessorial"
+ },
+ "Sturnus unicolor": {
+  "lifestyle": "Generalist"
+ },
+ "Sturnus vulgaris": {
+  "habitat": "Farmland",
+  "lifestyle": "Insessorial"
+ },
+ "Sula leucogaster": {
+  "lifestyle": "Aerial"
+ },
+ "Sula sula": {
+  "lifestyle": "Aerial"
+ },
+ "Surnia ulula": {
+  "lifestyle": "Insessorial"
+ },
+ "Sylvia atricapilla": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Sylvia borin": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Sylvia curruca": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Sylvia melanocephala": {
+  "lifestyle": "Insessorial"
+ },
+ "Sylvia subalpina": {
+  "lifestyle": "Insessorial"
+ },
+ "Synthliboramphus antiquus": {
+  "lifestyle": "Aquatic"
+ },
+ "Syrrhaptes paradoxus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Tachybaptus ruficollis": {
+  "habitat": "Lowland wetland",
+  "lifestyle": "Aquatic"
+ },
+ "Tachycineta bicolor": {
+  "lifestyle": "Aerial"
+ },
+ "Tadorna ferruginea": {
+  "lifestyle": "Terrestrial"
+ },
+ "Tadorna tadorna": {
+  "habitat": "Coastal",
+  "lifestyle": "Generalist"
+ },
+ "Tarsiger cyanurus": {
+  "lifestyle": "Generalist"
+ },
+ "Tetrao tetrix": {
+  "lifestyle": "Terrestrial"
+ },
+ "Tetrao urogallus": {
+  "habitat": "Woodland",
+  "lifestyle": "Generalist"
+ },
+ "Tetrastes bonasia": {
+  "lifestyle": "Generalist"
+ },
+ "Tetrax tetrax": {
+  "lifestyle": "Terrestrial"
+ },
+ "Thalassarche chlororhynchos": {
+  "lifestyle": "Aquatic"
+ },
+ "Thalassarche melanophris": {
+  "lifestyle": "Aquatic"
+ },
+ "Thalasseus bengalensis": {
+  "lifestyle": "Aerial"
+ },
+ "Thalasseus elegans": {
+  "lifestyle": "Aerial"
+ },
+ "Thalasseus maximus": {
+  "lifestyle": "Aerial"
+ },
+ "Thalasseus sandvicensis": {
+  "habitat": "Coastal",
+  "lifestyle": "Aerial"
+ },
+ "Tichodroma muraria": {
+  "lifestyle": "Insessorial"
+ },
+ "Toxostoma rufum": {
+  "lifestyle": "Generalist"
+ },
+ "Tringa brevipes": {
+  "lifestyle": "Terrestrial"
+ },
+ "Tringa erythropus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Tringa flavipes": {
+  "lifestyle": "Terrestrial"
+ },
+ "Tringa glareola": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Tringa melanoleuca": {
+  "lifestyle": "Terrestrial"
+ },
+ "Tringa nebularia": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Tringa ochropus": {
+  "habitat": "Upland",
+  "lifestyle": "Terrestrial"
+ },
+ "Tringa solitaria": {
+  "lifestyle": "Terrestrial"
+ },
+ "Tringa stagnatilis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Tringa totanus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Terrestrial"
+ },
+ "Troglodytes troglodytes": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Turdus atrogularis": {
+  "lifestyle": "Insessorial"
+ },
+ "Turdus eunomus": {
+  "lifestyle": "Generalist"
+ },
+ "Turdus iliacus": {
+  "habitat": "Woodland",
+  "lifestyle": "Insessorial"
+ },
+ "Turdus merula": {
+  "habitat": "Woodland",
+  "lifestyle": "Generalist"
+ },
+ "Turdus migratorius": {
+  "lifestyle": "Generalist"
+ },
+ "Turdus naumanni": {
+  "lifestyle": "Generalist"
+ },
+ "Turdus obscurus": {
+  "lifestyle": "Insessorial"
+ },
+ "Turdus philomelos": {
+  "habitat": "Woodland",
+  "lifestyle": "Generalist"
+ },
+ "Turdus pilaris": {
+  "habitat": "Woodland",
+  "lifestyle": "Generalist"
+ },
+ "Turdus ruficollis": {
+  "lifestyle": "Insessorial"
+ },
+ "Turdus torquatus": {
+  "habitat": "Upland",
+  "lifestyle": "Insessorial"
+ },
+ "Turdus viscivorus": {
+  "habitat": "No single habitat",
+  "lifestyle": "Insessorial"
+ },
+ "Tyrannus tyrannus": {
+  "lifestyle": "Insessorial"
+ },
+ "Tyto alba": {
+  "habitat": "Farmland",
+  "lifestyle": "Insessorial"
+ },
+ "Upupa epops": {
+  "lifestyle": "Terrestrial"
+ },
+ "Uria aalge": {
+  "habitat": "Coastal",
+  "lifestyle": "Aquatic"
+ },
+ "Uria lomvia": {
+  "lifestyle": "Aquatic"
+ },
+ "Vanellus cinereus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Vanellus gregarius": {
+  "lifestyle": "Terrestrial"
+ },
+ "Vanellus leucurus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Vanellus vanellus": {
+  "habitat": "Farmland",
+  "lifestyle": "Terrestrial"
+ },
+ "Vermivora chrysoptera": {
+  "lifestyle": "Insessorial"
+ },
+ "Vireo flavifrons": {
+  "lifestyle": "Insessorial"
+ },
+ "Vireo olivaceus": {
+  "lifestyle": "Insessorial"
+ },
+ "Vireo philadelphicus": {
+  "lifestyle": "Insessorial"
+ },
+ "Xema sabini": {
+  "lifestyle": "Generalist"
+ },
+ "Xenus cinereus": {
+  "lifestyle": "Terrestrial"
+ },
+ "Zapornia parva": {
+  "lifestyle": "Terrestrial"
+ },
+ "Zapornia pusilla": {
+  "lifestyle": "Terrestrial"
+ },
+ "Zenaida macroura": {
+  "lifestyle": "Terrestrial"
+ },
+ "Zonotrichia albicollis": {
+  "lifestyle": "Terrestrial"
+ },
+ "Zonotrichia leucophrys": {
+  "lifestyle": "Generalist"
+ },
+ "Zoothera dauma": {
+  "lifestyle": "Generalist"
+ },
+ "junco hyemalis": {
+  "lifestyle": "Generalist"
+ }
+}

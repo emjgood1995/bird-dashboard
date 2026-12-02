@@ -24,6 +24,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "reference_data" / "raw"
 OUT = ROOT / "reference_data" / "species_validation.csv"
+TRAITS = ROOT / "species_traits.json"   # used by the dashboard: habitat group and lifestyle
 
 # AVONET trophic niche -> the dashboard's diet categories.
 NICHE_TO_DIET = {
@@ -103,17 +104,19 @@ def main():
     bocc_sci_col = [c for c in bocc.columns if "scientific" in c.lower()][0]
     bocc_name_cols = [c for c in bocc.columns if "common" in c.lower() or "publication species" in c.lower()]
     bocc_result_col = [c for c in bocc.columns if c.startswith("BoCC5 assessment")][0]
+    bocc_habitat_col = [c for c in bocc.columns if c.startswith("Breeding habitat")][0]
     bocc_lookup = build_lookup(bocc, bocc_sci_col, bocc_name_cols)
 
     out = []
     for r in species.to_dict("records"):
         names = [r["Common name"], r["BirdNET name"]]
         # AVONET
-        niche = migration = av_match = ""
+        niche = migration = av_match = lifestyle = ""
         for sheet, av, idx in av_frames:
             if norm(r["Latin name"]) in idx:
                 row = av.loc[idx[norm(r["Latin name"])]]
                 niche, migration, av_match = row["Trophic.Niche"], row["Migration"], sheet.split("_")[1]
+                lifestyle = row["Primary.Lifestyle"] if pd.notna(row["Primary.Lifestyle"]) else ""
                 break
         # BOU
         i, how = match(r["Latin name"], names, bou_lookup)
@@ -123,6 +126,7 @@ def main():
         # BoCC5
         j, _ = match(r["Latin name"], names, bocc_lookup)
         bocc5 = str(bocc.at[j, bocc_result_col]).strip() if j is not None else ""
+        habitat = str(bocc.at[j, bocc_habitat_col]).strip() if j is not None else ""
 
         # Status checks (flags for review, not verdicts)
         flags = []
@@ -165,6 +169,7 @@ def main():
             **r, "BOU category": cat, "BOU match": how, "BBRC rarity": "yes" if bbrc else "",
             "AVONET migration": MIGRATION.get(m, ""), "AVONET trophic niche": niche, "AVONET sheet": av_match,
             "Suggested diet": suggested, "Diet check": diet_check, "BoCC5": bocc5,
+            "BoCC5 breeding habitat": habitat, "AVONET lifestyle": lifestyle,
             "Status check": "; ".join(flags) if flags else ("agrees" if st else ""),
             "Worth a glance": glance,
         })
@@ -172,6 +177,20 @@ def main():
     report = pd.DataFrame(out).sort_values(["Recorded here", "Common name"], ascending=[False, True])
     OUT.parent.mkdir(exist_ok=True)
     report.to_csv(OUT, index=False)
+
+    # Habitat group (BoCC5's UK breeding habitat; "not assessed" = generalist or non-breeder)
+    # and AVONET lifestyle (e.g. Aerial), for every species with either.
+    traits = {}
+    for r in report.to_dict("records"):
+        hab = r["BoCC5 breeding habitat"]
+        entry = {}
+        if hab and hab.lower() != "nan":
+            entry["habitat"] = "No single habitat" if hab == "not assessed" else hab.capitalize()
+        if r["AVONET lifestyle"]:
+            entry["lifestyle"] = r["AVONET lifestyle"]
+        if entry:
+            traits[r["Latin name"]] = entry
+    TRAITS.write_text(json.dumps(dict(sorted(traits.items())), indent=1, sort_keys=True))
 
     here = report[report["Recorded here"]]
     print(f"Wrote {OUT.relative_to(ROOT)}: {len(report)} species ({len(here)} recorded at the site)\n")

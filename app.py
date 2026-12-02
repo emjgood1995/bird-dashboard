@@ -846,6 +846,77 @@ DIET_PATH = APP_DIR / "species_diet.json"
 # from the published per-species table by scripts/validate_species_tables.py.
 CONSERVATION_PATH = APP_DIR / "species_conservation.json"
 CONSERVATION_ORDER = ["Red", "Amber", "Green", "Former breeder", "Not assessed"]
+# Plain-English meanings, from the BoCC5 summary (BTO/RSPB/JNCC). The review scores each
+# species on historical decline, recent population and range trends, population size,
+# localisation, international importance, and global and European threat status.
+CONSERVATION_DEFINITIONS = {
+    "Red": "Highest conservation concern. Mostly species whose UK numbers or range have roughly "
+           "halved in recent decades; also severe historical declines that haven't recovered, "
+           "and species threatened globally.",
+    "Amber": "Moderate concern: for example a moderate decline, recovery from an earlier decline, "
+             "a rare or very localised UK population, a large share of the European population "
+             "living here, or concern at European level.",
+    "Green": "Assessed and not meeting any Red or Amber criterion: the lowest level of concern.",
+    "Former breeder": "Used to breed regularly in the UK but no longer does (for example Golden "
+                      "Oriole, Wryneck), so isn't placed on a list.",
+    "Not assessed": "Not part of the review: mainly rare vagrants and introduced species, which "
+                    "don't breed or winter here regularly.",
+}
+
+
+# Habitat group: BoCC5's UK breeding habitat (the groupings behind the UK's farmland,
+# woodland and wetland bird indicators); lifestyle: AVONET (e.g. "Aerial"). Built by
+# scripts/validate_species_tables.py into species_traits.json.
+TRAITS_PATH = APP_DIR / "species_traits.json"
+HABITAT_ORDER = ["Lowland wetland", "Urban", "Coastal", "Farmland", "Upland", "Woodland",
+                 "No single habitat", "Not assessed"]
+HABITAT_COLORS = {  # validated categorical palette, kept in its fixed order
+    "Lowland wetland": "#2a78d6", "Urban": "#eb6834", "Coastal": "#1baf7a", "Farmland": "#eda100",
+    "Upland": "#e87ba4", "Woodland": "#008300", "No single habitat": "#a3a196", "Not assessed": "#c4c3ba",
+}
+HABITAT_HELP = ("UK breeding habitat from Birds of Conservation Concern 5: the groupings behind the "
+                "government's farmland, woodland and wetland bird indicators. 'No single habitat' covers "
+                "widespread generalists (e.g. Magpie, Swallow) and birds that only visit outside the "
+                "breeding season.")
+
+
+@st.cache_data(max_entries=2, show_spinner=False)
+def _load_species_traits(path, mtime_ns, size):
+    try:
+        return json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def species_traits():
+    """{Latin name: {"habitat": ..., "lifestyle": ...}} ({} if the file is missing)."""
+    return _load_species_traits(*file_cache_signature(TRAITS_PATH)) if TRAITS_PATH.exists() else {}
+
+
+def habitat_of(sci_names):
+    """Habitat group for each Latin name in a Series (Not assessed if unknown)."""
+    traits = species_traits()
+    return sci_names.astype(str).map(lambda s: traits.get(s, {}).get("habitat", "Not assessed"))
+
+
+def aerial_insectivores():
+    """Species that feed on insects on the wing: AVONET lifestyle Aerial and diet Invertivore."""
+    traits = species_traits()
+    cat = species_catalog
+    return sorted(cat.loc[cat["Diet"].astype(str).eq("Invertivore")
+                          & cat["Sci_Name"].astype(str).map(lambda s: traits.get(s, {}).get("lifestyle") == "Aerial"),
+                          "Com_Name"].astype(str).unique())
+
+
+def conservation_key():
+    """Expandable panel explaining the Red/Amber/Green lists, for charts that use them."""
+    with st.expander("What the Red, Amber and Green lists mean"):
+        for cat in CONSERVATION_ORDER:
+            st.markdown(f'<span style="display:inline-block;width:0.8em;height:0.8em;border-radius:2px;'
+                        f'background:{CONSERVATION_COLORS[cat]};margin-right:6px"></span>'
+                        f'**{cat}**: {CONSERVATION_DEFINITIONS[cat]}', unsafe_allow_html=True)
+        st.caption("Birds of Conservation Concern 5 (Stanbury et al. 2021), the UK's joint review by "
+                   "the BTO, RSPB, JNCC and others. See Data Quality → 📖 Methods for the source.")
 METHODS_PATH = APP_DIR / "methods.md"
 
 
@@ -2730,6 +2801,96 @@ def add_absence_comeback_insights(all_news, current_news, start_date, end_date, 
         )
 
 
+def red_species_typical(all_news, start_date, end_date):
+    """(25th, 75th percentile) of how many Red-listed species are heard in a same-length window,
+    over every such window on record; None if there are fewer than 5 windows."""
+    days = (end_date - start_date).days + 1
+    red = all_news[all_news["Conservation"] == "Red"]
+    if red.empty:
+        return None
+    all_dates = pd.date_range(all_news["date"].min(), end_date, freq="D").date
+    presence = pd.crosstab(red["date"], red["Com_Name"]).gt(0).reindex(all_dates, fill_value=False).astype(int)
+    series = presence.rolling(days, min_periods=days).max().sum(axis=1).iloc[days - 1:]
+    if len(series) < 5:
+        return None
+    return tuple(series.quantile([0.25, 0.75]))
+
+
+def add_departure_insights(all_news, current_news, start_date, end_date, insights):
+    """Summer visitors that have gone quiet for longer than any gap since they arrived."""
+    if "UK_Status" not in all_news.columns:
+        return
+    year = all_news[(all_news["year"] == end_date.year) & (all_news["date"] <= end_date)]
+    summer = year[year["UK_Status"] == "Summer visitor"]
+    for sp, grp in summer.groupby("Com_Name"):
+        days = sorted(set(grp["date"]))
+        if len(days) < 10:
+            continue
+        gaps = [(b - a).days for a, b in zip(days, days[1:])]
+        silent = (end_date - days[-1]).days
+        if 10 <= silent <= 45 and silent > max(gaps):
+            add_insight(
+                insights,
+                70,
+                "Comings and goings",
+                f"{sp} probably gone for the year",
+                f"Last heard {days[-1]:%a %d %b}, {silent} days ago: longer than any gap since it arrived "
+                f"(the longest was {max(gaps)} days).",
+                species=sp,
+                chart={"type": "species_recent", "species": sp},
+            )
+
+
+def add_unusual_week_insights(all_news, current_news, start_date, end_date, insights):
+    """The clearest 'busier/quieter than the previous four weeks' results, as headlines."""
+    try:
+        up = recorder_days(*db_signature)
+    except Exception:
+        return
+    running = set(up.loc[up["status"] == "Recording", "date"].dt.date)
+    uw = unusual_this_week(all_news.groupby(["date", "Com_Name"]).size().reset_index(name="n"),
+                           running, end_date)
+    if uw.empty:
+        return
+    overall = uw.loc[uw["Species"] == "All birds", "ratio"]
+    clear = uw[(uw["Species"] != "All birds") & (uw["evidence"] == "Clear")].copy()
+    if clear.empty:
+        return
+    clear["size"] = np.abs(np.log(clear["ratio"]))
+    for r in clear.sort_values("size", ascending=False).head(2).itertuples():
+        busier = r.ratio > 1
+        add_insight(
+            insights,
+            66,
+            "Comings and goings",
+            f"{r.Species} much {'busier' if busier else 'quieter'} than recent weeks",
+            f"{ratio_label(r.ratio)} activity in the 7 days to {end_date:%d %b} against the 4 weeks before, "
+            f"after allowing for birds overall"
+            + (f" ({abs(float(overall.iloc[0]) - 1):.0%} {'busier' if float(overall.iloc[0]) >= 1 else 'quieter'})"
+               if len(overall) else "") + ".",
+            species=r.Species,
+            chart={"type": "species_recent", "species": r.Species},
+        )
+
+
+def tag_conservation(insights):
+    """Add '(Red-listed)' / '(Amber-listed)' after the first Red or Amber species named in each headline."""
+    cat = species_catalog[species_catalog["Conservation"].isin(["Red", "Amber"])]
+    tags = {str(c): str(v) for c, v in zip(cat["Com_Name"], cat["Conservation"])}
+    names = sorted(tags, key=len, reverse=True)  # longest first, so "Mistle Thrush" beats "Thrush"
+    for insight in insights:
+        head = insight["headline"]
+        if "-listed" in head:
+            continue
+        for name in names:
+            i = head.find(name)
+            if i >= 0:
+                end = i + len(name)
+                insight["headline"] = f"{head[:end]} ({tags[name]}-listed){head[end:]}"
+                break
+    return insights
+
+
 def add_community_mix_insights(all_news, current_news, start_date, end_date, insights):
     if len(current_news) == 0:
         return
@@ -2771,14 +2932,49 @@ def add_community_mix_insights(all_news, current_news, start_date, end_date, ins
         red = current_news.loc[current_news["Conservation"] == "Red", "Com_Name"].value_counts()
         if len(red):
             names = [str(n) for n in red.index]
-            add_insight(
-                insights,
-                55,
-                "Community mix",
-                f"{len(red)} Red-listed species heard" if len(red) > 1 else "A Red-listed species was heard",
-                "Birds of the highest UK conservation concern (BoCC5): "
-                f"{', '.join(names[:4])}{' and others' if len(names) > 4 else ''}.",
-            )
+            listed = f"{', '.join(names[:4])}{' and others' if len(names) > 4 else ''}"
+            typical = red_species_typical(all_news, start_date, end_date)
+            if typical and (len(red) > typical[1] or len(red) < typical[0]):
+                more = len(red) > typical[1]
+                span = "day" if start_date == end_date else f"{(end_date - start_date).days + 1}-day period"
+                add_insight(
+                    insights,
+                    74,
+                    "Community mix",
+                    f"{'More' if more else 'Fewer'} Red-listed species than usual",
+                    f"{len(red)} Red-listed species heard, against a typical {typical[0]:.0f}–{typical[1]:.0f} "
+                    f"for a {span} here: {listed}.",
+                    chart={"type": "red_species"},
+                )
+            else:
+                add_insight(
+                    insights,
+                    55,
+                    "Community mix",
+                    f"{len(red)} Red-listed species heard" if len(red) > 1 else "A Red-listed species was heard",
+                    f"Birds of the highest UK conservation concern (BoCC5): {listed}.",
+                )
+
+    # Diet mix against the same weeks a year earlier (needs a year of data; like-for-like, so the
+    # change of season doesn't masquerade as a shift).
+    if "Diet" in current_news.columns:
+        ly_start, ly_end = start_date - datetime.timedelta(days=364), end_date - datetime.timedelta(days=364)
+        last_year = all_news[(all_news["date"] >= ly_start) & (all_news["date"] <= ly_end)]
+        span_days = (end_date - start_date).days + 1
+        if last_year["date"].nunique() >= max(3, span_days // 2) and len(last_year) >= 100:
+            now_share = current_news.loc[current_news["Diet"] != "Unclassified", "Diet"].value_counts(normalize=True)
+            then_share = last_year.loc[last_year["Diet"] != "Unclassified", "Diet"].value_counts(normalize=True)
+            change = now_share.subtract(then_share, fill_value=0)
+            if len(change) and change.abs().max() >= 0.15:
+                grp = str(change.abs().idxmax())
+                add_insight(
+                    insights,
+                    58,
+                    "Community mix",
+                    f"{grp}s made up {now_share.get(grp, 0):.0%} of detections",
+                    f"{'Up' if change[grp] > 0 else 'Down'} from {then_share.get(grp, 0):.0%} in the same weeks "
+                    f"last year (AVONET diet groups).",
+                )
 
     historical = all_news[
         ~((all_news["date"] >= start_date) & (all_news["date"] <= end_date))
@@ -3113,6 +3309,9 @@ def build_news_insights(all_data, period_data, start_date, end_date, events, wea
     add_record_streak_insights(all_news, current_news, start_date, end_date, insights)
     add_data_quality_insights(all_news, current_news, start_date, end_date, insights)
     add_garden_event_watch_insights(all_news, current_news, end_date, events, insights)
+    add_departure_insights(all_news, current_news, start_date, end_date, insights)
+    add_unusual_week_insights(all_news, current_news, start_date, end_date, insights)
+    tag_conservation(insights)
 
     seen = set()
     deduped = []
@@ -3456,6 +3655,8 @@ def news_visual(insight, all_news, current_news, start_date, end_date):
         return mini_share(current_news, "Diet")
     if category == "Community mix" and "dominated the soundscape" in headline:
         return mini_share(current_news, "Com_Name")
+    if kind == "red_species":
+        return mini_period_chart(all_news[all_news["Conservation"] == "Red"], start_date, end_date, "species")
     if kind == "species_recent" and chart.get("species"):
         if category == "Species":  # activity spiked / unusually quiet: compare with its typical day
             return mini_species_recent(all_news, current_news, chart["species"], start_date, end_date)
@@ -4685,23 +4886,34 @@ elif page == "Trends":
         st.subheader("Community make-up")
         st.caption(f"How many different species from each group were recorded each {unit}.")
         comp_mode = st.radio(
-            "Group species by", ["UK Status", "Diet", "Conservation"], horizontal=True, key="comp_over_time",
+            "Group species by", ["UK Status", "Diet", "Conservation", "Habitat"], horizontal=True,
+            key="comp_over_time",
             help="Conservation: the UK Birds of Conservation Concern lists (BoCC5, 2021). Red = highest "
-                 "concern. Diet: AVONET trophic niche (Tobias et al. 2022).")
-        comp_col = {"UK Status": "UK_Status", "Diet": "Diet", "Conservation": "Conservation"}[comp_mode]
-        comp = tr_df.groupby(["period", comp_col])["Com_Name"].nunique().reset_index(name="Species")
+                 "concern. Diet: AVONET trophic niche (Tobias et al. 2022). Habitat: " + HABITAT_HELP)
+        comp_col = {"UK Status": "UK_Status", "Diet": "Diet", "Conservation": "Conservation",
+                    "Habitat": "Habitat"}[comp_mode]
+        comp_src = tr_df[["period", "Com_Name", "Sci_Name"] + ([comp_col] if comp_col != "Habitat" else [])]
+        if comp_col == "Habitat":
+            comp_src = comp_src.assign(Habitat=habitat_of(comp_src["Sci_Name"]))
+        comp = comp_src.groupby(["period", comp_col])["Com_Name"].nunique().reset_index(name="Species")
         if comp_col == "Conservation":
             group_order = [c for c in CONSERVATION_ORDER if c in set(comp[comp_col])]
+        elif comp_col == "Habitat":
+            group_order = [c for c in HABITAT_ORDER if c in set(comp[comp_col])]
         else:
             group_order = comp.groupby(comp_col)["Species"].sum().sort_values(ascending=False).index.tolist()
         cmap = {"UK_Status": status_color_map(comp[comp_col].unique()), "Diet": DIET_COLORS,
-                "Conservation": CONSERVATION_COLORS}[comp_col]
+                "Conservation": CONSERVATION_COLORS, "Habitat": HABITAT_COLORS}[comp_col]
         fig = px.bar(comp, x="period", y="Species", color=comp_col, color_discrete_map=cmap,
                      category_orders={comp_col: group_order},
                      labels={"period": "", "Species": f"Species per {unit}", comp_col: comp_mode})
         fig.update_traces(marker_line_width=0)
         fig.update_layout(height=360, barmode="stack", bargap=0.1)
         st.plotly_chart(style_fig(fig), width="stretch")
+        if comp_col == "Conservation":
+            conservation_key()
+        elif comp_col == "Habitat":
+            st.caption(HABITAT_HELP)
 
         st.divider()
 
@@ -4831,6 +5043,8 @@ elif page == "Daily Rhythms":
             fig.update_layout(xaxis=dict(dtick=2, range=[-0.5, 23.5]), height=360, bargap=0.1)
             st.plotly_chart(style_fig(fig), width="stretch")
 
+        if tod_split == "Conservation":
+            conservation_key()
         if tod_compare == "Two months":
             a_col, b_col = st.columns(2, gap="large")
             month_a = a_col.selectbox("Month A", month_names_list, index=5, key="tod_month_a")
@@ -5843,6 +6057,7 @@ elif page == "Species":
             "One species": ("🐦", "Profile, facts and when it's about"),
             "All species": ("📋", "Every species recorded, side by side"),
             "How species relate": ("🔗", "Which birds behave alike and turn up together"),
+            "Conservation": ("🛡️", "Red and Amber listed birds, and the groups the UK tracks"),
         })
 
         if sp_view == "One species":
@@ -5859,7 +6074,8 @@ elif page == "Species":
             cons_text = {"Red": "Red-listed", "Amber": "Amber-listed", "Green": "Green-listed"}.get(se_cons, se_cons)
             cons_fg = "#1a1a19" if se_cons in ("Amber", "Not assessed") else "#fff"
             badges = (
-                f'<span title="UK Birds of Conservation Concern (BoCC5, 2021)" '
+                f'<span title="{html.escape(CONSERVATION_DEFINITIONS.get(se_cons, ""))} '
+                f'(UK Birds of Conservation Concern 5, 2021)" '
                 f'style="background:{CONSERVATION_COLORS.get(se_cons, "#c4c3ba")};color:{cons_fg};padding:3px 10px;'
                 f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(cons_text)}</span>' +
                 f'<span style="background:{STATUS_COLORS.get(se_status, "#8c9c8c")};color:#fff;padding:3px 10px;'
@@ -6354,6 +6570,141 @@ elif page == "Species":
                 )
                 fig.update_layout(height=max(420, co_topn * 28 + 120))
                 st.plotly_chart(style_fig(fig), width="stretch")
+
+        elif sp_view == "Conservation":
+            st.caption("Uses the UK Birds of Conservation Concern lists (BoCC5, 2021) and the period chosen "
+                       "in the sidebar; 'All time' gives the fullest picture. For the habitat groups behind "
+                       "the UK's farmland, woodland and wetland bird indicators, see Trends → Community "
+                       "make-up → Habitat.")
+            cons_df = sp_all[["timestamp", "date", "Com_Name", "Sci_Name", "Conservation"]]
+            heard = cons_df.drop_duplicates("Com_Name")
+            n_red = int((heard["Conservation"] == "Red").sum())
+            n_amber = int((heard["Conservation"] == "Amber").sum())
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Red-listed species heard", f"{n_red:,}")
+            c2.metric("Amber-listed species heard", f"{n_amber:,}")
+            c3.metric("Of conservation concern", f"{(n_red + n_amber) / max(len(heard), 1):.0%}",
+                      help="Share of the species heard in this period that are Red or Amber listed.")
+
+            # ── Share of concern over time ──
+            st.subheader("Share of species of conservation concern")
+            st.caption("Each week, the share of species heard that are Red or Amber listed. It shows when the "
+                       "garden matters most: e.g. spring for summer migrants, winter for visiting thrushes.")
+            wk = cons_df.assign(week=cons_df["timestamp"].dt.to_period("W-SUN").dt.start_time)
+            per_week = (wk.drop_duplicates(["week", "Com_Name"]).groupby("week")["Conservation"]
+                        .value_counts().unstack(fill_value=0))
+            # Partial weeks (start/end of the record) have fewer species, which skews the share.
+            full_weeks = wk.groupby("week")["date"].nunique()
+            per_week = per_week[full_weeks.reindex(per_week.index).fillna(0) >= 4]
+            if len(per_week) < 2:
+                st.info("Choose a longer period in the sidebar to see this change over time.")
+            else:
+                total = per_week.sum(axis=1)
+                fig = go.Figure()
+                for cat in ("Red", "Amber"):
+                    share = per_week.get(cat, pd.Series(0, index=per_week.index)) / total * 100
+                    counts = per_week.get(cat, pd.Series(0, index=per_week.index))
+                    fig.add_trace(go.Scatter(
+                        x=per_week.index, y=share, name=f"{cat}-listed", mode="lines", stackgroup="one",
+                        line=dict(color=CONSERVATION_COLORS[cat], width=2),
+                        customdata=np.stack([counts, total], axis=-1),
+                        hovertemplate=f"Week of %{{x|%d %b}}: %{{customdata[0]}} of %{{customdata[1]}} species "
+                                      f"{cat}-listed (%{{y:.0f}}%)<extra></extra>"))
+                fig.update_layout(height=320, yaxis=dict(title="% of species heard that week", range=[0, 100]),
+                                  xaxis=dict(title=""), legend=dict(orientation="h", y=1.08, x=0, traceorder="normal"))
+                st.plotly_chart(style_fig(fig), width="stretch", key="cons_share")
+            conservation_key()
+
+            # ── Red-list watch ──
+            st.divider()
+            st.subheader("Red-list watch")
+            watch_list = st.radio("List", ["Red", "Amber"], horizontal=True, key="cons_watch_list",
+                                  format_func=lambda c: f"{c}-listed")
+            latest_year = int(cons_df["timestamp"].dt.year.max())
+            wdf = cons_df[(cons_df["Conservation"] == watch_list) & (cons_df["timestamp"].dt.year == latest_year)]
+            st.caption(f"Every day each {watch_list}-listed species was heard in {latest_year}: one tick per day, "
+                       "most often heard at the top. A ready-made record for your county bird recorder.")
+            if wdf.empty:
+                st.info(f"No {watch_list}-listed species heard in {latest_year} for the current filters.")
+            else:
+                days = wdf.assign(day=wdf["timestamp"].dt.normalize()).drop_duplicates(["Com_Name", "day"])
+                per_sp = (days.groupby("Com_Name")["day"].agg(first="min", last="max", days="nunique")
+                          .sort_values("days"))
+                rec_start = cons_df["timestamp"].min().normalize()
+                fig = go.Figure(go.Scatter(
+                    x=days["day"], y=days["Com_Name"], mode="markers", showlegend=False,
+                    marker=dict(symbol="line-ns-open", size=11, color=CONSERVATION_COLORS[watch_list],
+                                line=dict(width=2, color=CONSERVATION_COLORS[watch_list])),
+                    hovertemplate="%{y}<br>heard %{x|%a %d %b %Y}<extra></extra>"))
+                fig.update_layout(height=max(220, 24 * len(per_sp) + 80),
+                                  yaxis=dict(title="", categoryorder="array", categoryarray=list(per_sp.index)),
+                                  xaxis=dict(title="", tickformat="%b", dtick="M1"))
+                st.plotly_chart(style_fig(fig), width="stretch", key=f"cons_watch_{watch_list}")
+                with st.expander(f"Dates for {len(per_sp)} {watch_list}-listed species"):
+                    tbl = per_sp.iloc[::-1].reset_index().rename(columns={"Com_Name": "Species"})
+                    tbl["First heard"] = tbl["first"].dt.strftime("%d %b %Y") + np.where(
+                        tbl["first"] <= rec_start + pd.Timedelta(days=2), " (or earlier)", "")
+                    tbl["Last heard"] = tbl["last"].dt.strftime("%d %b %Y")
+                    st.dataframe(tbl[["Species", "First heard", "Last heard", "days"]].rename(
+                        columns={"days": "Days heard"}), hide_index=True, width="stretch")
+
+            # ── Aerial insect-eaters ──
+            st.divider()
+            st.subheader("Aerial insect-eaters")
+            aerial = [sp for sp in aerial_insectivores() if sp in set(cons_df["Com_Name"].astype(str))]
+            st.caption("Birds that catch insects on the wing (AVONET: aerial lifestyle, invertivore diet), a "
+                       "group in steep national decline. When they were here, and how warmth, wind and rain "
+                       "change their activity compared with similar days in the same month.")
+            if not aerial:
+                st.info("No aerial insect-eaters heard in this period.")
+            else:
+                adf = cons_df[cons_df["Com_Name"].astype(str).isin(aerial)]
+                adays = adf.assign(day=adf["timestamp"].dt.normalize()).drop_duplicates(["Com_Name", "day"])
+                fig = go.Figure()
+                for i, sp in enumerate(aerial):
+                    sd = adays[adays["Com_Name"].astype(str) == sp]
+                    fig.add_trace(go.Scatter(
+                        x=sd["day"], y=[sp] * len(sd), mode="markers", name=sp, showlegend=False,
+                        marker=dict(symbol="line-ns-open", size=11, color=PRIMARY, line=dict(width=2, color=PRIMARY)),
+                        hovertemplate=f"{sp}<br>heard %{{x|%a %d %b %Y}}<extra></extra>"))
+                fig.update_layout(height=max(180, 34 * len(aerial) + 80),
+                                  xaxis=dict(title="", tickformat="%b", dtick="M1"), yaxis=dict(title=""))
+                st.plotly_chart(style_fig(fig), width="stretch", key="cons_aerial_timeline")
+
+                lat_lon = sp_all[["Lat", "Lon"]].dropna()
+                if lat_lon.empty:
+                    st.caption("Weather comparison needs the recorder's location.")
+                else:
+                    _, a_weather = fetch_weather(
+                        float(lat_lon["Lat"].mode().iloc[0]), float(lat_lon["Lon"].mode().iloc[0]),
+                        sp_all["timestamp"].min().strftime("%Y-%m-%d"), sp_all["timestamp"].max().strftime("%Y-%m-%d"))
+                    if a_weather is None:
+                        st.caption("Couldn't fetch weather data from Open-Meteo just now.")
+                    else:
+                        day_counts = sp_all.groupby(["date", "Com_Name"]).size().reset_index(name="n")
+                        wx_cols = a_weather[["date", "temp_max", "precip_sum", "wind_max"]]
+                        rows = []
+                        for label, col in (("Warmest third of days", "temp_max"),
+                                           ("Windiest third of days", "wind_max"),
+                                           ("Rainy days (1 mm+)", "precip_sum")):
+                            eff = species_weather_effects(day_counts, wx_cols, col, 1.0)
+                            if eff.empty:
+                                continue
+                            for r in eff[eff["Species"].isin(aerial + ["All birds"])].itertuples():
+                                rows.append({"Species": r.Species, "Weather": label,
+                                             "Change": f"{ratio_label(r.ratio)} ({ratio_label(r.lo)} to {ratio_label(r.hi)})",
+                                             "Evidence": r.evidence})
+                        if rows:
+                            tbl = pd.DataFrame(rows).pivot(index="Species", columns="Weather", values="Change")
+                            ev = pd.DataFrame(rows).pivot(index="Species", columns="Weather", values="Evidence")
+                            tbl = tbl.where(ev.ne("No clear difference"), tbl + " ·")
+                            st.dataframe(tbl.reset_index(), hide_index=True, width="stretch")
+                            st.caption("Activity compared with the opposite third of days (or dry days) in the same "
+                                       "month, with 95% ranges. Entries marked · show no clear difference. Compare "
+                                       "with 'All birds': wind and rain also make every bird harder to hear. Method: "
+                                       "Data Quality → 📖 Methods, section 7.")
+                        else:
+                            st.caption("Not enough days yet to compare their activity with the weather.")
 
 # ── Nearby Sightings ─────────────────────────────────────────────────────
 elif page == "Nearby Sightings":
