@@ -462,15 +462,26 @@ NEWS_CATEGORY_COLORS = {
     "Diversity": "#7aaa6a",
 }
 
+# UK conservation status (BoCC5). Red/amber/green are the lists' own names; the green is
+# shifted towards teal so red and green stay distinct for colour-blind readers (validated).
+CONSERVATION_COLORS = {
+    "Red": "#d03b3b", "Amber": "#e8a317", "Green": "#1f8a7a",
+    "Former breeder": "#7b68b5", "Not assessed": "#c4c3ba",
+}
+
+# Diet follows AVONET's trophic niches (Tobias et al. 2022); colours are the dataviz
+# skill's validated categorical palette, in fixed order (colour-blind safe as a set).
 DIET_COLORS = {
-    "Insectivore":  "#6a90b0",
-    "Granivore":    "#d4ac60",
-    "Omnivore":     "#5c8c5c",
-    "Frugivore":    "#c47a5a",
-    "Carnivore":    "#8b4c4c",
-    "Piscivore":    "#4a7090",
-    "Herbivore":    "#a3c47a",
-    "Unclassified": "#8c9c8c",
+    "Invertivore":      "#2a78d6",
+    "Omnivore":         "#eb6834",
+    "Aquatic predator": "#1baf7a",
+    "Granivore":        "#eda100",
+    "Vertivore":        "#e87ba4",
+    "Herbivore":        "#008300",
+    "Frugivore":        "#6250d6",
+    "Nectarivore":      "#e34948",
+    "Scavenger":        "#a3a196",
+    "Unclassified":     "#8c9c8c",
 }
 
 PRIMARY   = "#3d6b44"  # deep forest — main single-series colour
@@ -831,6 +842,10 @@ def resolve_database_path():
 DB_PATH = resolve_database_path()
 STATUS_PATH = APP_DIR / "UK_Birds_Generalized_Status.xlsx"
 DIET_PATH = APP_DIR / "species_diet.json"
+# UK conservation status, Birds of Conservation Concern 5 (Stanbury et al. 2021), built
+# from the published per-species table by scripts/validate_species_tables.py.
+CONSERVATION_PATH = APP_DIR / "species_conservation.json"
+CONSERVATION_ORDER = ["Red", "Amber", "Green", "Former breeder", "Not assessed"]
 METHODS_PATH = APP_DIR / "methods.md"
 
 
@@ -1015,6 +1030,9 @@ def load_species_catalog(
     diet_path,
     diet_mtime_ns,
     diet_size,
+    conservation_path=None,
+    conservation_mtime_ns=None,
+    conservation_size=None,
 ):
     with sqlite_connection(db_path) as conn:
         catalog = pd.read_sql_query(
@@ -1038,7 +1056,13 @@ def load_species_catalog(
     except (FileNotFoundError, json.JSONDecodeError):
         diet_map = {}
     catalog["Diet"] = catalog["Sci_Name"].map(diet_map).fillna("Unclassified")
-    text_columns = ["Sci_Name", "Com_Name", "UK_Common_Name", "UK_Status", "Diet"]
+    try:
+        with open(conservation_path) as cons_file:
+            cons_map = json.load(cons_file)
+    except (TypeError, FileNotFoundError, json.JSONDecodeError):
+        cons_map = {}
+    catalog["Conservation"] = catalog["Sci_Name"].map(cons_map).fillna("Not assessed")
+    text_columns = ["Sci_Name", "Com_Name", "UK_Common_Name", "UK_Status", "Diet", "Conservation"]
     catalog[text_columns] = catalog[text_columns].astype("string[pyarrow]")
     return catalog
 
@@ -1640,7 +1664,7 @@ def enrich_detection_data(data, species_catalog):
         9: "Autumn", 10: "Autumn", 11: "Autumn", 12: "Winter",
     })
     data = data.merge(
-        species_catalog[["Sci_Name", "UK_Status", "Diet"]],
+        species_catalog[["Sci_Name", "UK_Status", "Diet", "Conservation"]],
         on="Sci_Name",
         how="left",
     )
@@ -1770,8 +1794,9 @@ SPECIES_STATUSES = [
     "Passage migrant", "Scarce visitor", "Rare vagrant",
     "Introduced species", "Reintroduced", "Extinct", "Other",
 ]
-DIET_CATEGORIES = ["Insectivore", "Granivore", "Omnivore", "Frugivore",
-                   "Carnivore", "Piscivore", "Herbivore"]
+# AVONET trophic niches (Herbivore terrestrial/aquatic combined).
+DIET_CATEGORIES = ["Invertivore", "Omnivore", "Aquatic predator", "Granivore", "Vertivore",
+                   "Herbivore", "Frugivore", "Nectarivore", "Scavenger"]
 
 
 def github_token():
@@ -1877,11 +1902,13 @@ def show_save_notice():
 db_signature = database_cache_signature(DB_PATH)
 status_signature = file_cache_signature(STATUS_PATH)
 diet_signature = file_cache_signature(DIET_PATH)
-catalog_signature = db_signature + status_signature + diet_signature
+conservation_signature = file_cache_signature(CONSERVATION_PATH)
+catalog_signature = db_signature + status_signature + diet_signature + conservation_signature
 species_catalog = load_species_catalog(
     *db_signature,
     *status_signature,
     *diet_signature,
+    *conservation_signature,
 )
 
 
@@ -2739,6 +2766,19 @@ def add_community_mix_insights(all_news, current_news, start_date, end_date, ins
                     f"{top_diet}s dominated detections",
                     f"{diet_share:.0%} of classified detections were {str(top_diet).lower()} species.",
                 )
+
+    if "Conservation" in current_news.columns:
+        red = current_news.loc[current_news["Conservation"] == "Red", "Com_Name"].value_counts()
+        if len(red):
+            names = [str(n) for n in red.index]
+            add_insight(
+                insights,
+                55,
+                "Community mix",
+                f"{len(red)} Red-listed species heard" if len(red) > 1 else "A Red-listed species was heard",
+                "Birds of the highest UK conservation concern (BoCC5): "
+                f"{', '.join(names[:4])}{' and others' if len(names) > 4 else ''}.",
+            )
 
     historical = all_news[
         ~((all_news["date"] >= start_date) & (all_news["date"] <= end_date))
@@ -4255,6 +4295,7 @@ if page == "Garden News":
                         Last=("timestamp", "max"),
                         Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
                         Diet=("Diet", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
+                        Conservation=("Conservation", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
                     )
                     .sort_values("Detections", ascending=False)
                     .rename_axis("Species")
@@ -4562,6 +4603,8 @@ elif page == "Trends":
 
         with st.expander(f"First sighting of each species in {latest_year}"):
             table = latest.sort_values("First seen")[["Com_Name", "First seen", "New to the garden"]]
+            table = table.merge(species_catalog[["Com_Name", "Conservation"]].drop_duplicates("Com_Name").astype(
+                {"Com_Name": "object"}), on="Com_Name", how="left")
             table = table.rename(columns={"Com_Name": "Species"})
             table["First seen"] = table["First seen"].dt.strftime("%d %b %Y")
             if not multi_year:
@@ -4641,11 +4684,18 @@ elif page == "Trends":
         # ── Community make-up ──
         st.subheader("Community make-up")
         st.caption(f"How many different species from each group were recorded each {unit}.")
-        comp_mode = st.radio("Group species by", ["UK Status", "Diet"], horizontal=True, key="comp_over_time")
-        comp_col = "UK_Status" if comp_mode == "UK Status" else "Diet"
+        comp_mode = st.radio(
+            "Group species by", ["UK Status", "Diet", "Conservation"], horizontal=True, key="comp_over_time",
+            help="Conservation: the UK Birds of Conservation Concern lists (BoCC5, 2021). Red = highest "
+                 "concern. Diet: AVONET trophic niche (Tobias et al. 2022).")
+        comp_col = {"UK Status": "UK_Status", "Diet": "Diet", "Conservation": "Conservation"}[comp_mode]
         comp = tr_df.groupby(["period", comp_col])["Com_Name"].nunique().reset_index(name="Species")
-        group_order = comp.groupby(comp_col)["Species"].sum().sort_values(ascending=False).index.tolist()
-        cmap = status_color_map(comp[comp_col].unique()) if comp_col == "UK_Status" else DIET_COLORS
+        if comp_col == "Conservation":
+            group_order = [c for c in CONSERVATION_ORDER if c in set(comp[comp_col])]
+        else:
+            group_order = comp.groupby(comp_col)["Species"].sum().sort_values(ascending=False).index.tolist()
+        cmap = {"UK_Status": status_color_map(comp[comp_col].unique()), "Diet": DIET_COLORS,
+                "Conservation": CONSERVATION_COLORS}[comp_col]
         fig = px.bar(comp, x="period", y="Species", color=comp_col, color_discrete_map=cmap,
                      category_orders={comp_col: group_order},
                      labels={"period": "", "Species": f"Species per {unit}", comp_col: comp_mode})
@@ -4717,7 +4767,9 @@ elif page == "Daily Rhythms":
         st.subheader("Activity through the day")
         tc1, tc2, tc3 = st.columns([1.2, 1, 1], gap="large")
         with tc1:
-            tod_split = st.radio("Split by", ["Total", "Species", "Status"], horizontal=True, key="tod_split")
+            tod_split = st.radio("Split by", ["Total", "Species", "Status", "Conservation"], horizontal=True,
+                                 key="tod_split",
+                                 help="Conservation: UK Birds of Conservation Concern list (BoCC5).")
         with tc2:
             tod_share = st.radio(
                 "Show as", ["Per day", "% share"], horizontal=True, key="tod_show_as",
@@ -4754,6 +4806,10 @@ elif page == "Daily Rhythms":
                     group = data["Com_Name"].where(data["Com_Name"].isin(tod_top_species), "Other species")
                     order = [sp for sp in tod_top_species if sp in set(group)] + ["Other species"]
                     cmap, legend_title = tod_colors, "Species"
+                elif tod_split == "Conservation":
+                    group = data["Conservation"].astype(str)
+                    order = [c for c in CONSERVATION_ORDER if c in set(group)]
+                    cmap, legend_title = CONSERVATION_COLORS, "Conservation"
                 else:
                     group = data["UK_Status"].astype(str)
                     order = group.value_counts().index.tolist()
@@ -5799,7 +5855,13 @@ elif page == "Species":
 
             se_status = sp_df["UK_Status"].mode().iloc[0] if len(sp_df) else "Unknown"
             se_diet = sp_df["Diet"].mode().iloc[0] if len(sp_df) else "Unclassified"
+            se_cons = sp_df["Conservation"].mode().iloc[0] if len(sp_df) else "Not assessed"
+            cons_text = {"Red": "Red-listed", "Amber": "Amber-listed", "Green": "Green-listed"}.get(se_cons, se_cons)
+            cons_fg = "#1a1a19" if se_cons in ("Amber", "Not assessed") else "#fff"
             badges = (
+                f'<span title="UK Birds of Conservation Concern (BoCC5, 2021)" '
+                f'style="background:{CONSERVATION_COLORS.get(se_cons, "#c4c3ba")};color:{cons_fg};padding:3px 10px;'
+                f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(cons_text)}</span>' +
                 f'<span style="background:{STATUS_COLORS.get(se_status, "#8c9c8c")};color:#fff;padding:3px 10px;'
                 f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(str(se_status))}</span>'
                 f'<span style="background:{DIET_COLORS.get(se_diet, "#8c9c8c")};color:#fff;padding:3px 10px;'
@@ -5932,6 +5994,7 @@ elif page == "Species":
                 .agg(
                     Status=("UK_Status", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
                     Diet=("Diet", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
+                    Conservation=("Conservation", lambda x: x.mode().iloc[0] if len(x.mode()) else ""),
                     Detections=("Com_Name", "size"),
                     Days=("date", "nunique"),
                     First=("timestamp", "min"),

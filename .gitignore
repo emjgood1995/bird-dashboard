@@ -4,3 +4,6 @@ birds.etag
 *.db.tmp
 .streamlit/secrets.toml
 birds_lfs.db
+
+# Downloaded reference datasets (re-fetch with scripts/fetch_reference_data.py)
+reference_data/raw/

@@ -148,7 +148,24 @@ The **NMDS** map places species with similar timing near each other.
 
 Garden and reference spectrograms always share the same time and frequency scales, so they can be compared directly.
 
-**UK status and diet** come from this project's own lookup tables (`UK_Birds_Generalized_Status.xlsx` and `species_diet.json`), which can be edited on ✏️ Edit species. Species without a status are listed as *Review Recording* until one is set. Status is used for grouping and colour; it only hides species if you choose a status filter in the sidebar.
+**Diet** is each species' trophic niche from **AVONET** (Tobias et al. 2022), using its own categories:
+- *Invertivore*, *Granivore*, *Frugivore*, *Nectarivore* and *Herbivore*: at least 60% of food from that source. AVONET's land and water herbivores are combined here.
+- *Aquatic predator*: animals taken from water, whether fish or invertebrates.
+- *Vertivore*: land vertebrates.
+- *Scavenger*.
+- *Omnivore*: no single source reaches 60%.
+
+AVONET was adopted wholesale, rather than mixed with judgements, so the categories are consistent and citable. Names are matched on the eBird taxonomy, as BirdNET uses.
+
+**UK status** (Resident, Summer visitor, Winter visitor, Passage migrant, Scarce visitor, Rare vagrant, Introduced) comes from this project's lookup table, checked against official lists:
+- the **BOU British List** (British Ornithologists' Union, 2026), for whether a species is on the List and whether it is introduced (Category C);
+- the BOU list's marking of **British Birds Rarities Committee** species, for *Rare vagrant*.
+
+No published dataset gives UK seasonal status directly. Residency was reviewed by hand, prompted by AVONET's migration field, which describes each species' whole world range.
+
+**Conservation status** is the species' listing in **Birds of Conservation Concern 5** (Stanbury et al. 2021): *Red* (highest concern), *Amber*, *Green* or *Former breeder*. Species the review didn't assess are shown as *Not assessed*.
+
+**How the checks are done.** `scripts/validate_species_tables.py` re-runs the comparison and writes `reference_data/species_validation.csv`; `scripts/fetch_reference_data.py` re-downloads the source files. Species without a status are listed as *Review Recording* until one is set. Status and conservation are used for grouping and colour; they only hide species if you choose a status filter in the sidebar.
 
 ### 10. Limitations
 
@@ -160,6 +177,7 @@ Garden and reference spectrograms always share the same time and frequency scale
 ### References
 
 - Benjamini, Y. & Hochberg, Y. (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society: Series B* 57(1), 289–300. [doi:10.1111/j.2517-6161.1995.tb02031.x](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x)
+- British Ornithologists' Union (2026). *The British List: a checklist of birds of Britain*, 10th edition with 58th BOURC report updates (AviList taxonomy, 3 February 2026). [bou.org.uk/british-list](https://bou.org.uk/british-list/)
 - Bray, J. R. & Curtis, J. T. (1957). An ordination of the upland forest communities of southern Wisconsin. *Ecological Monographs* 27(4), 325–349. [doi:10.2307/1942268](https://doi.org/10.2307/1942268)
 - Chao, A. (1987). Estimating the population size for capture-recapture data with unequal catchability. *Biometrics* 43(4), 783–791. [doi:10.2307/2531532](https://doi.org/10.2307/2531532)
 - Clarke, K. R. (1993). Non-parametric multivariate analyses of changes in community structure. *Australian Journal of Ecology* 18(1), 117–143. [doi:10.1111/j.1442-9993.1993.tb00438.x](https://doi.org/10.1111/j.1442-9993.1993.tb00438.x)
@@ -175,6 +193,8 @@ Garden and reference spectrograms always share the same time and frequency scale
 - Simpson, E. H. (1949). Measurement of diversity. *Nature* 163, 688. [doi:10.1038/163688a0](https://doi.org/10.1038/163688a0)
 - Singer, D., Hagge, J., Kamp, J., Hondong, H. & Schuldt, A. (2024). Aggregated time-series features boost species-specific differentiation of true and false positives in passive acoustic monitoring of bird assemblages. *Remote Sensing in Ecology and Conservation* 10(4), 517–530. [doi:10.1002/rse2.385](https://doi.org/10.1002/rse2.385)
 - Stone, M. (1974). Cross-validatory choice and assessment of statistical predictions. *Journal of the Royal Statistical Society: Series B* 36(2), 111–133. [doi:10.1111/j.2517-6161.1974.tb00994.x](https://doi.org/10.1111/j.2517-6161.1974.tb00994.x)
+- Stanbury, A. et al. (2021). The status of our bird populations: the fifth Birds of Conservation Concern in the United Kingdom, Channel Islands and Isle of Man and second IUCN Red List assessment of extinction risk for Great Britain. *British Birds* 114, 723–747. Data: [doi:10.5061/dryad.cc2fqz672](https://doi.org/10.5061/dryad.cc2fqz672)
+- Tobias, J. A. et al. (2022). AVONET: morphological, ecological and geographical data for all birds. *Ecology Letters* 25(3), 581–597. [doi:10.1111/ele.13898](https://doi.org/10.1111/ele.13898)
 - Virtanen, P. et al. (2020). SciPy 1.0: fundamental algorithms for scientific computing in Python. *Nature Methods* 17, 261–272. [doi:10.1038/s41592-019-0686-2](https://doi.org/10.1038/s41592-019-0686-2)
 - Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference. *Journal of the American Statistical Association* 22(158), 209–212. [doi:10.1080/01621459.1927.10502953](https://doi.org/10.1080/01621459.1927.10502953)
 - Wood, C. M. & Kahl, S. (2024). Guidelines for appropriate use of BirdNET scores and other detector outputs. *Journal of Ornithology* 165(3), 777–782. [doi:10.1007/s10336-024-02144-5](https://doi.org/10.1007/s10336-024-02144-5)
