@@ -709,7 +709,15 @@ def sync_remote_database(account_id, access_key_id, secret_access_key, bucket, o
 
     import boto3
 
-    s3 = r2_client(account_id, access_key_id, secret_access_key)
+    # Its own client: this runs at start-up, before the shared r2_client() further
+    # down the file is defined (and it only runs once an hour, so memory is fine).
+    s3 = boto3.client(
+        "s3",
+        endpoint_url=f"https://{account_id}.r2.cloudflarestorage.com",
+        aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        region_name="auto",
+    )
     etag_path = REMOTE_DB_PATH.with_suffix(".etag")
     remote_etag = s3.head_object(Bucket=bucket, Key=object_key)["ETag"]
     if REMOTE_DB_PATH.exists() and etag_path.exists() and etag_path.read_text() == remote_etag:
