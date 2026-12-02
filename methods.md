@@ -30,6 +30,12 @@ This follows the approach of Singer et al. (2024), who showed that species-speci
 
 **Blind listening.** On 🎯 Calibrate each clip is played next to a reference recording, with its score, date, time and that day's activity hidden, so they can't influence the answer. Each clip is answered *Yes*, *No* or *Can't tell*. *Can't tell* counts as not confirmed, as in Singer et al. (2024).
 
+**Reference recordings and similar species.** For each species, up to six reference recordings are drawn from Wikimedia Commons, one of each kind first (song, call, alarm, flight call), because birds have several quite different calls. A collapsed **Similar species to rule out** section offers comparisons, chosen per species and never per clip, so they carry no hint about any one clip:
+- **Your own notes:** species you've said its clips really were. When answering *No*, you can optionally note what it was instead.
+- **Close relatives:** species the recorder has also picked up at this site, in the same genus first and then the same family, with the commoner species here first. Families come from GBIF's backbone taxonomy (GBIF Secretariat 2023).
+
+It stays collapsed so the main reference is heard first, which limits any nudge towards *No*. The *instead* notes build a site-specific record of what BirdNET mistakes for what (📊 Accuracy → Mistaken for). They don't enter the accuracy calculations.
+
 **Weighting.** The sample deliberately takes equal numbers from each band, but real detections are not spread evenly (most score highly). Each answer is therefore weighted by the number of detections in its band divided by the number answered in that band. This is inverse-probability weighting, so the results describe the full set of detections rather than the sample.
 
 **Evidence for each detection.** Following Singer et al. (2024), each detection is described by its own score and, for windows of ±9 seconds, 1 minute, 10 minutes, 1 hour and 24 hours around it:
@@ -159,6 +165,7 @@ Garden and reference spectrograms always share the same time and frequency scale
 - Clarke, K. R. (1993). Non-parametric multivariate analyses of changes in community structure. *Australian Journal of Ecology* 18(1), 117–143. [doi:10.1111/j.1442-9993.1993.tb00438.x](https://doi.org/10.1111/j.1442-9993.1993.tb00438.x)
 - Colwell, R. K. & Coddington, J. A. (1994). Estimating terrestrial biodiversity through extrapolation. *Philosophical Transactions of the Royal Society of London B* 345(1311), 101–118. [doi:10.1098/rstb.1994.0091](https://doi.org/10.1098/rstb.1994.0091)
 - Efron, B. & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. New York: Chapman & Hall.
+- GBIF Secretariat (2023). GBIF Backbone Taxonomy. Checklist dataset. [doi:10.15468/39omei](https://doi.org/10.15468/39omei)
 - Hersbach, H. et al. (2020). The ERA5 global reanalysis. *Quarterly Journal of the Royal Meteorological Society* 146(730), 1999–2049. [doi:10.1002/qj.3803](https://doi.org/10.1002/qj.3803)
 - Kahl, S., Wood, C. M., Eibl, M. & Klinck, H. (2021). BirdNET: a deep learning solution for avian diversity monitoring. *Ecological Informatics* 61, 101236. [doi:10.1016/j.ecoinf.2021.101236](https://doi.org/10.1016/j.ecoinf.2021.101236)
 - Kish, L. (1965). *Survey Sampling*. New York: Wiley.

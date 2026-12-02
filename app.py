@@ -1189,8 +1189,12 @@ def calibration_answers():
     return dict(load_r2_json(f"{calib_prefix(cfg)}/answers.json", {}))
 
 
-def save_calibration_answer(clip_key, answer):
-    """Record (or with answer=None, undo) a blind answer. Stored in R2, so the app doesn't redeploy."""
+def save_calibration_answer(clip_key, answer, instead=None):
+    """Record (or with answer=None, undo) a blind answer. Stored in R2, so the app doesn't redeploy.
+
+    `instead` (optional, "no" answers only) is the species the listener thinks it really was.
+    It's kept for the "mistaken for" table and comparison species, never for accuracy maths.
+    """
     cfg = r2_settings()
     key = f"{calib_prefix(cfg)}/answers.json"
     _fetch_r2_json.clear()
@@ -1199,6 +1203,8 @@ def save_calibration_answer(clip_key, answer):
         answers.pop(clip_key, None)
     else:
         answers[clip_key] = {"answer": answer, "at": datetime.datetime.now().isoformat(timespec="seconds")}
+        if answer == "no" and instead:
+            answers[clip_key]["instead"] = instead
     try:
         r2_client_from_settings(cfg).put_object(Bucket=cfg["bucket"], Key=key,
                                                 Body=json.dumps(answers, indent=1).encode(),
@@ -1208,6 +1214,70 @@ def save_calibration_answer(clip_key, answer):
     except Exception as exc:
         st.session_state["calib_error"] = f"Couldn't save that answer: {exc}"
     _fetch_r2_json.clear()
+
+
+NOT_A_LISTED_SPECIES = ["Not a bird (noise, voice, etc.)", "Another species not listed"]
+
+
+def site_species():
+    """Every species the recorder has saved, as {common name: Latin name}."""
+    rows, _ = detection_dimensions(*database_cache_signature(DB_PATH))
+    return {com: sci for sci, com in rows}
+
+
+@st.cache_data(ttl=30 * 86400, show_spinner=False)
+def species_families(sci_names):
+    """Bird family for each Latin name, from GBIF's backbone taxonomy ({} entries on failure).
+
+    Lets "similar species" include e.g. Blue and Coal Tit for a Great Tit, which are in
+    the same family (Paridae) but different genera. Only species names are sent.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    def lookup(name):
+        try:
+            r = requests.get("https://api.gbif.org/v1/species/match", headers=WIKI_HEADERS, timeout=(3, 8),
+                             params={"name": name, "class": "Aves", "strict": "true"})
+            return name, r.json().get("family")
+        except Exception:
+            return name, None
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        return {name: fam for name, fam in pool.map(lookup, sci_names) if fam}
+
+
+@st.cache_data(max_entries=2, show_spinner=False)
+def species_detection_counts(db_path, db_mtime_ns, db_size):
+    with sqlite_connection(db_path) as conn:
+        return dict(conn.execute("SELECT Com_Name, COUNT(*) FROM detections GROUP BY Com_Name").fetchall())
+
+
+def comparison_species(com_name, sci_name, cal, limit=4):
+    """Species to compare against when judging a clip of `com_name`.
+
+    Chosen per species, never per clip, so they carry no hint about any one clip:
+    species the listener has said its clips really were ("you said ×N"), then close
+    relatives recorded at this site: same genus first, then same family (GBIF), the
+    commoner species here first as they're the likelier confusions.
+    """
+    species = site_species()
+    out = []
+    if "instead" in cal.columns:
+        said = cal.loc[(cal["Com_Name"] == com_name) & cal["instead"].notna(), "instead"].value_counts()
+        for other, n in said.items():
+            if other in species and other != com_name:
+                out.append({"com": other, "sci": species[other], "why": f"you said ×{n}"})
+    counts = species_detection_counts(*database_cache_signature(DB_PATH))
+    by_commonness = sorted(species.items(), key=lambda kv: -counts.get(kv[0], 0))
+    genus = sci_name.split(" ")[0]
+    families = species_families(tuple(sorted(species.values())))
+    family = families.get(sci_name)
+    for label, same in (("same genus", lambda s: s.split(" ")[0] == genus),
+                        ("same family", lambda s: family is not None and families.get(s) == family)):
+        for other, other_sci in by_commonness:
+            if same(other_sci) and other != com_name and other not in {o["com"] for o in out}:
+                out.append({"com": other, "sci": other_sci, "why": label})
+    return out[:limit]
 
 
 def calibration_waiting():
@@ -5206,6 +5276,7 @@ elif page == "Data Quality":
                 st.warning(st.session_state["calib_error"])
             cal_answers = calibration_answers()
             cal["answer"] = cal["key"].map(lambda k: cal_answers.get(k, {}).get("answer"))
+            cal["instead"] = cal["key"].map(lambda k: cal_answers.get(k, {}).get("instead"))
             target = 25 * max(len(cal_bands), 1)
 
             progress = (
@@ -5272,10 +5343,42 @@ elif page == "Data Quality":
                             st.caption("Couldn't draw a spectrogram for this recording.")
                     with r_col:
                         show_reference(cal_ref, cal_species, key=f"cal_{key}")
+
+                    # Similar species, collapsed so the main reference is heard first (limits
+                    # priming). Chosen per species, never per clip, so they hint at nothing.
+                    alts = comparison_species(cal_species, sci, cal)
+                    with st.expander("🔍 Similar species to rule out", expanded=False):
+                        if not alts:
+                            st.caption(f"No relatives of the {cal_species} (same genus or family) have been "
+                                       "recorded here yet. Species you say its clips really were will appear here too.")
+                        else:
+                            st.caption(f"The same for every {cal_species} clip: species you've said its clips really "
+                                       "were, and relatives recorded at this site (same genus, then same family). "
+                                       "Open only if unsure.")
+                            alt_labels = [f"{a['com']} ({a['why']})" for a in alts]
+                            a_l, a_r = st.columns(2, gap="medium")
+                            with a_l:
+                                alt_pick = st.segmented_control(
+                                    "Compare with", alt_labels, default=alt_labels[0],
+                                    key=f"calalt_{sci}") or alt_labels[0]
+                                alt = alts[alt_labels.index(alt_pick)]
+                                alt_ref = choose_reference(alt["sci"], alt["com"], key="calaltref")
+                            with a_r:
+                                show_reference(alt_ref, alt["com"], key=f"calalt_{key}")
+
+                    instead_options = [""] + sorted(c for c in site_species() if c != cal_species) \
+                        + NOT_A_LISTED_SPECIES
+                    instead = st.selectbox(
+                        "If it isn't, what was it? (optional)", instead_options, key=f"calib_instead_{key}",
+                        format_func=lambda v: v or "Not sure, skip",
+                        help="Only saved with a 'No' answer. It builds a record of which species get mistaken "
+                             "for which and adds comparisons above; it doesn't change the accuracy figures.",
+                    )
                     b_cols = st.columns(3)
                     for b_col, (answer, label) in zip(b_cols, CALIB_ANSWERS.items()):
                         b_col.button(label, key=f"calib_{answer}_{key}", width="stretch",
-                                     on_click=save_calibration_answer, args=(key, answer))
+                                     on_click=save_calibration_answer,
+                                     args=(key, answer, instead if answer == "no" else None))
             elif cal_species is None:
                 st.success("Every clip sampled so far is answered. New ones arrive each night after 03:45.")
             else:
@@ -5398,6 +5501,27 @@ elif page == "Data Quality":
                     "Bands covered": f"{r['bands']} of 6",
                 } for c, r in sorted(pending.items(), key=lambda kv: -kv[1]["answered"])]),
                     hide_index=True, width="stretch")
+
+        # ── What BirdNET mistakes for what ──
+        st.subheader("Mistaken for")
+        st.caption("When you answer 'No' on 🎯 Calibrate you can say what it really was. This is the site's own "
+                   "record of which species BirdNET confuses, built only from those optional notes. It isn't "
+                   "used in the accuracy figures above.")
+        mf_sample, _ = calibration_sample()
+        mf_answers = calibration_answers()
+        if not mf_sample.empty:
+            mf = mf_sample.assign(instead=mf_sample["key"].map(lambda k: mf_answers.get(k, {}).get("instead")))
+            mf = mf[mf["instead"].notna()]
+        else:
+            mf = mf_sample
+        if mf.empty:
+            st.info("No notes yet. Answer 'No' with 'If it isn't, what was it?' filled in to start the record.")
+        else:
+            st.dataframe(
+                mf.groupby(["Com_Name", "instead"]).size().reset_index(name="Clips")
+                .sort_values("Clips", ascending=False)
+                .rename(columns={"Com_Name": "BirdNET said", "instead": "You said it was"}),
+                hide_index=True, width="stretch")
 
     elif dq_view == "Checks":
 
