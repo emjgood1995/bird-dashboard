@@ -238,6 +238,10 @@ st.markdown("""
   }
 
   /* Page view switchers (page_tabs helper): styled as a full-width tab bar */
+  .stApp [data-testid="stBaseButton-primary"] [data-testid="stMarkdownContainer"] p,
+  .stApp [data-testid="stBaseButton-primary"] p, .stApp [data-testid="stBaseButton-primary"] span {
+    color: #FFFDF8 !important;
+  }
   [data-testid="stMain"] [class*="st-key-pagetabs_"] [data-testid="stRadioGroup"] {
     display: grid !important;
     grid-auto-flow: column !important;
@@ -6497,6 +6501,48 @@ elif page in ("Species", "Community"):
             summary["Accuracy"] = summary["Com_Name"].map(accuracy_label)
             summary["Habitat"] = habitat_of(summary["Sci_Name"]).values
             summary = summary.sort_values("Detections", ascending=False).reset_index(drop=True)
+
+            # Bird of the day: a banner linking to its profile, so it isn't buried on the other tab.
+            bod_row = species_pairs.iloc[species_labels.index(bird_of_day)]
+            bod_com, bod_sci = bod_row["Com_Name"], bod_row["Sci_Name"]
+            bod_stats = summary[summary["Com_Name"] == bod_com].iloc[0]
+            bod_wiki = fetch_wiki_summary(bod_sci) or fetch_wiki_summary(bod_com)
+
+            def open_bird_of_day():
+                st.session_state["se_species"] = bird_of_day
+                st.session_state["pagetabs_species"] = "One species"
+
+            with st.container(border=True, key="bird_of_day_banner"):
+                pic_col, info_col = st.columns([1, 4], vertical_alignment="center")
+                if bod_wiki and bod_wiki["thumbnail_url"]:
+                    pic_col.image(bod_wiki["thumbnail_url"], width=170)
+                else:
+                    pic_col.markdown(":material/flutter_dash:")
+                cons = str(bod_stats["Conservation"])
+                cons_colour = CONSERVATION_COLORS.get(cons, "#c4c3ba")
+                cons_text = {"Red": "Red-listed", "Amber": "Amber-listed", "Green": "Green-listed"}.get(cons, cons)
+                first_sentence = ""
+                if bod_wiki and bod_wiki.get("extract"):
+                    first_sentence = re.split(r"(?<=[.!?])\s+", bod_wiki["extract"].strip())[0]
+                last_seen = pd.Timestamp(bod_stats["Last"])
+                info_col.markdown(
+                    f'<div style="font-size:0.75rem;font-weight:700;letter-spacing:0.08em;'
+                    f'text-transform:uppercase;color:#D2603A !important">Bird of the day</div>'
+                    f'<div style="font-size:1.35rem;font-weight:700;line-height:1.25">{html.escape(bod_com)} '
+                    f'<span style="font-size:0.95rem;font-weight:400;font-style:italic;color:#5E6B6A !important">'
+                    f'{html.escape(bod_sci)}</span> '
+                    f'<span style="background:{cons_colour};color:{text_on(cons_colour)} !important;padding:2px 9px;'
+                    f'border-radius:8px;font-size:0.75rem;font-weight:600;vertical-align:middle">'
+                    f'{html.escape(cons_text)}</span></div>'
+                    f'<div style="color:#5E6B6A !important;font-size:0.9rem;margin-top:2px">'
+                    f'{int(bod_stats["Detections"]):,} detections on {int(bod_stats["Days"]):,} days · '
+                    f'last heard {last_seen.day} {last_seen:%b %Y}</div>'
+                    + (f'<div style="font-size:0.9rem;margin-top:6px">{html.escape(first_sentence)}</div>'
+                       if first_sentence else ""),
+                    unsafe_allow_html=True,
+                )
+                info_col.button("Open its profile", icon=":material/arrow_forward:", key="open_bird_of_day",
+                                on_click=open_bird_of_day, type="primary")
 
             # Filters: each narrows the list; leaving one empty means "all".
             filter_specs = [
