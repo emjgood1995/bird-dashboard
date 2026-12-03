@@ -290,12 +290,14 @@ st.markdown("""
 
   /* Charts: one cream card each (the figure itself is transparent), no hover toolbar */
   .js-plotly-plot .plotly .modebar-container { display: none !important; }
+  /* No padding here: Plotly draws at the element's full width, so padding pushed the right edge
+     (legends, last tick) and bottom outside the card. Breathing room comes from chart margins. */
   [data-testid="stPlotlyChart"] {
     background: var(--panel) !important;
     border: 1px solid var(--border) !important;
     border-radius: var(--radius) !important;
-    padding: 10px 12px 6px 12px !important;
-    box-sizing: border-box !important;
+    padding: 0 !important;
+    overflow: hidden !important;
   }
   [class*="st-key-newscard_"] [data-testid="stPlotlyChart"] {
     background: transparent !important; border: none !important; padding: 0 !important;
@@ -584,30 +586,45 @@ def _hex_to_rgb(hex_color: str) -> str:
     return f"{int(h[0:2], 16)}, {int(h[2:4], 16)}, {int(h[4:6], 16)}"
 
 
+# Chart text uses the device's own system font: Plotly sizes legends and margins from the font
+# it measures when it first draws, and a web font still downloading then gets clipped later.
+CHART_FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+
+
 def style_fig(fig):
+    """House style for every chart: transparent on its cream card, one font, one legend style."""
     if fig.layout.title.text:
-        fig.update_layout(title=dict(font=dict(size=18, color="#1E2A2B"), x=0.01, xanchor="left"))
+        fig.update_layout(title=dict(font=dict(size=17, color="#1E2A2B"), x=0.01, xanchor="left"))
+    legend = dict(
+        font=dict(size=12, color="#1E2A2B"),
+        title=dict(font=dict(size=12, color="#5E6B6A")),
+        bgcolor="rgba(0,0,0,0)",
+        borderwidth=0,
+    )
+    # Charts that didn't place their legend get the house position: one horizontal row above
+    # the plot, left-aligned (it wraps onto more rows rather than squeezing the chart).
+    lg = fig.layout.legend
+    if lg.orientation is None and lg.y is None and lg.x is None:
+        if fig.layout.title.text:
+            # A chart with its own title: legend along the bottom so it can't sit over the title.
+            legend.update(orientation="h", yref="container", yanchor="bottom", y=0.01, xanchor="left", x=0.01)
+        else:
+            legend.update(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
+    # Keep margins a chart set for itself (e.g. room for a legend below it); fill in the rest.
+    m = fig.layout.margin
+    margin = dict(l=18 if m.l is None else m.l, r=22 if m.r is None else m.r,
+                  t=58 if m.t is None else m.t, b=16 if m.b is None else m.b)
     fig.update_layout(
         template="plotly_white",
         paper_bgcolor="rgba(0,0,0,0)",   # the chart's cream card shows through
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(
-            family="'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif",
-            color="#1E2A2B",
-            size=13,
-        ),
-        legend=dict(
-            font=dict(size=12, color="#1E2A2B"),
-            title=dict(font=dict(size=12, color="#5E6B6A")),
-            bgcolor="rgba(255,253,248,0.92)",
-            bordercolor="rgba(30,42,43,0.10)",
-            borderwidth=1,
-        ),
-        margin=dict(l=10, r=10, t=58, b=10),
+        font=dict(family=CHART_FONT, color="#1E2A2B", size=13),
+        legend=legend,
+        margin=margin,
         hoverlabel=dict(
             bgcolor="#FFFDF8",
             bordercolor="rgba(30,42,43,0.15)",
-            font=dict(size=13, color="#1E2A2B"),
+            font=dict(family=CHART_FONT, size=13, color="#1E2A2B"),
         ),
     )
     fig.update_xaxes(
@@ -617,6 +634,7 @@ def style_fig(fig):
         linecolor="rgba(30,42,43,0.10)",
         title_font=dict(size=13, color="#5E6B6A"),
         tickfont=dict(size=12, color="#5E6B6A"),
+        automargin=True,
     )
     fig.update_yaxes(
         showgrid=True,
@@ -625,6 +643,7 @@ def style_fig(fig):
         linecolor="rgba(30,42,43,0.10)",
         title_font=dict(size=13, color="#5E6B6A"),
         tickfont=dict(size=12, color="#5E6B6A"),
+        automargin=True,
     )
     return fig
 
@@ -3480,7 +3499,7 @@ def mini_layout(fig, height=NEWS_MINI_HEIGHT):
     fig = style_fig(fig)
     fig.update_layout(
         height=height, margin=dict(l=40, r=12, t=10, b=28), showlegend=False,
-        font=dict(size=11), bargap=0.18, plot_bgcolor="#ffffff",
+        font=dict(size=11), bargap=0.18, plot_bgcolor="rgba(255,253,248,0.65)",
     )
     fig.update_xaxes(showgrid=False, tickfont=dict(size=10), title_text="")
     fig.update_yaxes(tickfont=dict(size=10), title_font=dict(size=10), nticks=4, rangemode="tozero")
@@ -4582,8 +4601,10 @@ if page == "Garden News":
                              labels={"Detections": y_label, "hour": "Hour of day", "cat": activity_colour})
                 fig.update_traces(marker_line_width=0,
                                   hovertemplate="%{x}:00 · %{fullData.name}: %{y:.0f} detections<extra></extra>")
+                # Legend under the axis title: the top edge carries the sunrise/sunset labels.
                 fig.update_layout(barmode="stack",
-                                  legend=dict(title=activity_colour, orientation="h", yanchor="top", y=-0.25, x=0))
+                                  legend=dict(title=activity_colour, orientation="h", yanchor="top", y=-0.3,
+                                              xanchor="left", x=0), margin=dict(b=90))
             if weather_row is not None:
                 for label, moment in (("Sunrise", weather_row["sunrise_local"]), ("Sunset", weather_row["sunset_local"])):
                     x = moment.hour + moment.minute / 60 - 0.5
@@ -4591,7 +4612,7 @@ if page == "Garden News":
                     fig.add_annotation(x=x, y=1, yref="paper", text=f"{label} {moment:%H:%M}",
                                        showarrow=False, yanchor="bottom", font=dict(size=11, color="#8a6420"))
             fig.update_layout(xaxis=dict(dtick=1, range=[-0.5, 23.5]),
-                              height=300 if activity_colour == "None" else 360, bargap=0.15)
+                              height=300 if activity_colour == "None" else 400, bargap=0.15)
             st.plotly_chart(style_fig(fig), width="stretch")
             if activity_colour == "Conservation":
                 conservation_key()
@@ -4643,7 +4664,9 @@ if page == "Garden News":
                 fig.update_xaxes(visible=False, range=[-0.5, 0.5], row=1, col=1)
                 fig.update_xaxes(dtick=1, side="top", title="Hour of day", row=1, col=2)
                 fig.update_yaxes(autorange="reversed", row=1, col=1)
-                fig.update_layout(legend=dict(title=about_colour, orientation="h", yanchor="top", y=-0.02, x=0))
+                # Legend under the grid (the hour axis is on top), with room reserved for it.
+                fig.update_layout(legend=dict(title=about_colour, orientation="h", yanchor="top", y=-0.03,
+                                              xanchor="left", x=0), margin=dict(b=64))
             fig.update_layout(height=max(320, len(row_labels) * 24 + (120 if about_colour != "None" else 80)))
             st.plotly_chart(style_fig(fig), width="stretch")
 
