@@ -79,9 +79,9 @@ It stays collapsed so the main reference is heard first, which limits any nudge 
 - **Diet mix:** the share of each AVONET diet group is compared with the same weeks one year earlier (needs a year of data). A change of 15 percentage points or more makes a headline.
 - **Unusual this week:** the clearest results of the comparison above become headlines too.
 
-### 5. Trends
+### 5. Trends and the bird community
 
-**Diversity** is calculated from each species' share of the detections, p:
+**Diversity** (Community → Make-up & diversity) is calculated from each species' share of the detections, p:
 - **Shannon index**, H′ = −Σ p ln p (Shannon 1948). It is more sensitive to rare species.
 - **Simpson index**, 1 − Σ p² (Simpson 1949). It is more sensitive to the commonest species.
 
@@ -93,11 +93,11 @@ Higher values mean detections are spread more evenly across more species.
 
 The 95% range uses Chao's variance formula with a log-normal interval, so it can never fall below the number already recorded. Because the estimate leans on rarely heard species, misidentifications inflate it. It is calculated on whatever the **Detections to show** setting allows, and *Verified* gives the fairest figure.
 
-**Migration timeline.** For summer visitors, winter visitors and passage migrants (by UK status), each species' first and last day heard is shown, with a tick for every day in between on which it was recorded:
+**Migration timeline** (Community → Seasonal calendar). For summer visitors, winter visitors and passage migrants (by UK status), each species' first and last day heard is shown, with a tick for every day in between on which it was recorded:
 - Winter visitors' seasons run July to June, so a winter isn't split at New Year.
 - A species heard within two days of the start or end of the period shown is marked as already present (◀) or still present (▶), because its true arrival or departure lies outside the record.
 
-**Habitat groups.** *Community make-up → Habitat* groups species by their UK breeding habitat from BoCC5 (farmland, woodland, lowland wetland, coastal, upland, urban). These are the groupings behind the UK government's farmland, woodland and wetland bird indicators. *No single habitat* covers widespread generalists and birds that only visit outside the breeding season.
+**Habitat groups.** *Community → Make-up & diversity*, grouped by *Habitat*, groups species by their UK breeding habitat from BoCC5 (farmland, woodland, lowland wetland, coastal, upland, urban). These are the groupings behind the UK government's farmland, woodland and wetland bird indicators. *No single habitat* covers widespread generalists and birds that only visit outside the breeding season.
 
 **Conservation tab** (Community → Conservation).
 - **Share of concern:** each week, the share of species heard that are Red or Amber listed.
@@ -113,6 +113,8 @@ The 95% range uses Chao's variance formula with a log-normal interval, so it can
 **Night-time birds.** Species detected in full darkness, from one hour after sunset until two hours before sunrise. If sunrise times are unavailable, 23:00–03:00 is used.
 
 ### 7. Weather
+
+Shown on Trends → Weather.
 
 Daily maximum and minimum temperature, total rainfall and maximum wind speed come from the **Open-Meteo** historical weather API (Zippenfenig 2023), which is based on the **ERA5** reanalysis (Hersbach et al. 2020).
 

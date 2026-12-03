@@ -4888,9 +4888,7 @@ if page == "Garden News":
 # ── Trends ──────────────────────────────────────────────────────────────────
 elif page == "Trends":
     tr_df = filtered.dropna(subset=["timestamp"]).copy(deep=False)
-    if tr_df.empty:
-        st.info("No detections match the current filters.")
-    else:
+    if not tr_df.empty:
         tr_df["year"] = tr_df["timestamp"].dt.year.astype(int)
         tr_years = sorted(tr_df["year"].unique())
         multi_year = len(tr_years) >= 2
@@ -4902,8 +4900,230 @@ elif page == "Trends":
             ("Days recorded", f"{tr_days:,}", "Days with at least one detection in the chosen period."),
             ("Per day", f"{len(tr_df) / max(tr_days, 1):,.0f}", "Average detections on a recorded day."),
         ])
-        st.divider()
 
+    tr_view = page_tabs("trends", {
+        "Activity": (":material/show_chart:", "How busy the garden has been, week by week"),
+        "Year list": (":material/format_list_numbered:", "Species added through each year"),
+        "Weather": (":material/partly_cloudy_day:", "How temperature, rain and wind affect activity"),
+    })
+
+    if tr_view == "Weather":
+        w_df = filtered.dropna(subset=["timestamp"]).copy(deep=False)
+        weather_hourly = weather_daily = None
+        if not w_df.empty:
+            weather_hourly, weather_daily = fetch_weather(
+                float(w_df["Lat"].mode().iloc[0]), float(w_df["Lon"].mode().iloc[0]),
+                w_df["timestamp"].min().strftime("%Y-%m-%d"), w_df["timestamp"].max().strftime("%Y-%m-%d"),
+            )
+        if w_df.empty:
+            st.info("No detection data available for weather analysis.")
+        elif weather_daily is None:
+            st.error("Could not fetch weather data from Open-Meteo.")
+        else:
+            w_df["date"] = w_df["timestamp"].dt.date
+            daily_merged = (
+                w_df.groupby("date")
+                .agg(det_count=("Com_Name", "size"), species_count=("Com_Name", "nunique"))
+                .reset_index()
+                .merge(weather_daily, on="date", how="inner")
+            )
+            w_measure = st.radio("Measure", ["Detections", "Species"], horizontal=True, key="w_measure",
+                                 help="Compare weather with the number of detections, or with how many "
+                                      "different species were recorded, per day.")
+            m_col = "det_count" if w_measure == "Detections" else "species_count"
+            m_label = "Detections per day" if w_measure == "Detections" else "Species per day"
+            st.caption("Each comparison uses whole days: that day's weather against that day's birds.")
+
+            def with_trend(fig, x_col):
+                mask = daily_merged[x_col].notna()
+                if mask.sum() > 2:
+                    z = np.polyfit(daily_merged.loc[mask, x_col], daily_merged.loc[mask, m_col], 1)
+                    xs = np.linspace(daily_merged[x_col].min(), daily_merged[x_col].max(), 50)
+                    fig.add_scatter(x=xs, y=np.polyval(z, xs), mode="lines", name="Trend",
+                                    line=dict(color=PRIMARY, width=2, dash="dash"))
+                return fig
+
+            # ── Temperature ──
+            st.subheader("Temperature")
+            fig = px.scatter(
+                daily_merged, x="temp_max", y=m_col, color="precip_sum",
+                color_continuous_scale=[[0, "#f5f3ee"], [0.5, "#6a90b0"], [1, "#4a5c70"]],
+                labels={"temp_max": "Day's high (°C)", m_col: m_label, "precip_sum": "Rain (mm)"},
+                hover_data={"date": True},
+            )
+            fig.update_traces(marker=dict(size=8, opacity=0.7, line=dict(width=0.5, color="#1a2416")),
+                              selector=dict(mode="markers"))
+            fig.update_layout(height=360)
+            st.plotly_chart(style_fig(with_trend(fig, "temp_max")), width="stretch")
+
+            st.divider()
+
+            # ── Rain ──
+            st.subheader("Rain")
+            rain_thresh = st.slider("Count a day as rainy from (mm)", 0.0, 10.0, 1.0, 0.5, key="w_rain_thresh")
+            daily_merged["day_type"] = np.where(daily_merged["precip_sum"] >= rain_thresh, "Rainy", "Dry")
+            by_type = daily_merged.groupby("day_type")[m_col].agg(["mean", "size"])
+            r1, r2, r3, r4 = st.columns(4)
+            r1.metric("Rainy days", f"{int(by_type['size'].get('Rainy', 0)):,}")
+            r2.metric("Dry days", f"{int(by_type['size'].get('Dry', 0)):,}")
+            r3.metric(f"{w_measure} on rainy days",
+                      f"{by_type['mean'].get('Rainy', float('nan')):,.0f}" if "Rainy" in by_type.index else "—")
+            r4.metric(f"{w_measure} on dry days",
+                      f"{by_type['mean'].get('Dry', float('nan')):,.0f}" if "Dry" in by_type.index else "—")
+
+            rainy_dates = set(daily_merged.loc[daily_merged["day_type"] == "Rainy", "date"])
+            dry_dates = set(daily_merged.loc[daily_merged["day_type"] == "Dry", "date"])
+            w_df["day_type"] = np.where(w_df["date"].isin(rainy_dates), "Rainy",
+                                        np.where(w_df["date"].isin(dry_dates), "Dry", None))
+            profile = (
+                w_df.dropna(subset=["day_type"]).groupby(["day_type", "hour"]).size()
+                .unstack(fill_value=0).reindex(columns=range(24), fill_value=0)
+            )
+            profile = profile.div(
+                pd.Series({"Rainy": max(len(rainy_dates), 1), "Dry": max(len(dry_dates), 1)}).reindex(profile.index),
+                axis=0,
+            )
+            long = profile.reset_index().melt(id_vars="day_type", var_name="hour", value_name="per_day")
+            fig = px.line(long, x="hour", y="per_day", color="day_type", markers=True,
+                          color_discrete_map={"Rainy": SECONDARY, "Dry": TERTIARY},
+                          labels={"hour": "Hour of day", "per_day": "Detections per day", "day_type": ""},
+                          title="Hour by hour: rainy vs dry days")
+            fig.update_traces(line=dict(width=2), marker=dict(size=5))
+            fig.update_layout(xaxis=dict(dtick=2), height=320)
+            st.plotly_chart(style_fig(fig), width="stretch")
+
+            st.divider()
+
+            # ── Wind ──
+            st.subheader("Wind")
+            wind_labels = ["Calm (0–10)", "Light (10–20)", "Moderate (20–30)", "Strong (30+)"]
+            daily_merged["wind_bracket"] = pd.cut(daily_merged["wind_max"], bins=[0, 10, 20, 30, 1000],
+                                                  labels=wind_labels, right=False)
+            wind_agg = (
+                daily_merged.groupby("wind_bracket", observed=True)
+                .agg(value=(m_col, "mean"), days=("date", "count")).reset_index()
+            )
+            fig = px.bar(wind_agg, x="wind_bracket", y="value", text="days",
+                         labels={"wind_bracket": "Day's strongest wind (km/h)", "value": m_label})
+            fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
+                              texttemplate="%{text} days", textposition="outside")
+            fig.update_layout(height=320)
+            st.plotly_chart(style_fig(fig), width="stretch")
+
+            # ── Which species respond to the weather ──
+            st.divider()
+            st.subheader("Which species respond to the weather")
+            wx_choice = st.radio("Weather", list(WEATHER_EFFECT_VARS), horizontal=True, key="w_sp_var")
+            wx_col, wx_high, wx_low = WEATHER_EFFECT_VARS[wx_choice]
+            if wx_choice == "Rain":
+                wx_low = f"dry days (under {rain_thresh:g} mm)"
+                wx_high = f"rainy days ({rain_thresh:g} mm or more)"
+            st.caption(
+                f"Each species' activity on {wx_high} compared with {wx_low}, within the same month, so the "
+                "time of year doesn't count as weather. A species needs to be heard on 20+ days to be included. "
+                "**Filled dots** are clear differences, still significant after allowing for testing many "
+                "species at once; **hollow dots** are possible differences that may be chance. Wind and rain "
+                "also make birds harder to hear, so compare each species with the *All birds* line."
+            )
+            day_counts = w_df.groupby(["date", "Com_Name"]).size().reset_index(name="n")
+            effects = species_weather_effects(
+                day_counts, weather_daily[["date", "temp_max", "precip_sum", "wind_max"]],
+                wx_col, rain_thresh)
+            if effects.empty:
+                st.info("Not enough days to compare yet. Choose a longer period in the sidebar "
+                        "(All time works best).")
+            else:
+                all_birds = effects[effects["Species"] == "All birds"]
+                spp = effects[effects["Species"] != "All birds"]
+                shown = spp[spp["evidence"] != "No clear difference"]
+                if shown.empty:
+                    st.info(f"No species is clearly more or less active on {wx_high} in this period.")
+                else:
+                    effect_dot_plot(shown, all_birds, f"Activity on {wx_high} vs {wx_low}",
+                                    key=f"w_sp_chart_{wx_choice}")
+                with st.expander(f"All {len(spp)} species tested"):
+                    effect_table(spp)
+                    st.caption("Method: Data Quality → Methods, section 7.")
+    elif tr_df.empty:
+        st.info("No detections match the current filters.")
+    elif tr_view == "Year list":
+        # ── Year list ──
+        st.subheader("Year list")
+        st.caption("How many different species have been recorded so far each year. The shaded band is an "
+                   "estimate of how many species are detectable here in total, so the gap shows how many "
+                   "are probably still to find.")
+        tr_df["doy"] = tr_df["timestamp"].dt.dayofyear
+        first_seen = (
+            tr_df.groupby(["year", "Com_Name"])["timestamp"].min().reset_index(name="First seen")
+        )
+        first_year_ever = first_seen.groupby("Com_Name")["year"].transform("min")
+        first_seen["New to the garden"] = first_seen["year"] == first_year_ever
+        first_seen["doy"] = first_seen["First seen"].dt.dayofyear
+
+        latest_year = tr_years[-1]
+        latest = first_seen[first_seen["year"] == latest_year]
+        yr_rows = tr_df[tr_df["year"] == latest_year]
+        _, chao_est, chao_lo, chao_hi = chao2_estimate(
+            yr_rows.groupby("Com_Name")["timestamp"].apply(lambda t: t.dt.date.nunique()).to_numpy(),
+            yr_rows["timestamp"].dt.date.nunique())
+        to_find = max(0, round(chao_est) - len(latest))
+        m1, m2, m3 = st.columns(3)
+        m1.metric(f"Species in {latest_year}", f"{len(latest):,}")
+        m2.metric("Estimated detectable here", f"{chao_est:,.0f}",
+                  help=f"95% range {chao_lo:,.0f}–{chao_hi:,.0f}. Estimated from how many species were heard "
+                       "on only one or two days (Chao2; see Data Quality → Methods). Many species heard "
+                       "only once or twice suggests more are still to be found.")
+        m3.metric("Probably still to find", f"{to_find:,}",
+                  help=f"Estimated detectable minus recorded so far (95% range "
+                       f"{max(0, round(chao_lo) - len(latest)):,}–{max(0, round(chao_hi) - len(latest)):,}).")
+        if multi_year:
+            st.caption(f"{int(latest['New to the garden'].sum()):,} of {latest_year}'s species are new to the "
+                       "garden (never recorded in an earlier year).")
+        if detection_filter == "all":
+            st.warning("The estimate counts species heard on just one or two days, so misidentifications inflate "
+                       "it. With 'Everything BirdNET recorded' selected under Filter birds it will be too "
+                       "high; 'Verified' gives a fairer figure.")
+
+        curve_rows = []
+        for yr in tr_years:
+            doys = np.sort(first_seen.loc[first_seen["year"] == yr, "doy"].to_numpy())
+            # Start the line when recording began that year, not on 1 January.
+            for d in range(int(doys[0]), 367):
+                curve_rows.append({"Year": str(yr), "Day of year": d,
+                                   "Species": int(np.searchsorted(doys, d, side="right"))})
+        curve = pd.DataFrame(curve_rows)
+        # Don't draw the current year's line past today.
+        today = datetime.date.today()
+        curve = curve[~((curve["Year"] == str(today.year)) & (curve["Day of year"] > today.timetuple().tm_yday))]
+        fig = px.line(curve, x="Day of year", y="Species", color="Year",
+                      color_discrete_sequence=NATURE_PALETTE)
+        fig.update_traces(line=dict(width=2.5))
+        if chao_est > len(latest):
+            # Where the list is heading: the estimated total and its 95% range.
+            fig.add_hrect(y0=chao_lo, y1=chao_hi, fillcolor=NEWS_BAND, line_width=0, layer="below")
+            fig.add_hline(y=chao_est, line=dict(color=NEWS_TYPICAL, width=1.5, dash="dash"),
+                          annotation_text=f"estimated detectable: {chao_est:,.0f} ({chao_lo:,.0f}–{chao_hi:,.0f})",
+                          annotation_position="top left", annotation_font_size=11)
+            fig.update_yaxes(range=[0, chao_hi * 1.08])  # shapes don't widen the axis by themselves
+        fig.update_layout(
+            height=320, showlegend=multi_year,
+            xaxis=dict(tickmode="array",
+                       tickvals=[1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335],
+                       ticktext=list(MONTH_LABELS.values()), title=""),
+        )
+        st.plotly_chart(style_fig(fig), width="stretch")
+
+        with st.expander(f"First sighting of each species in {latest_year}"):
+            table = latest.sort_values("First seen")[["Com_Name", "First seen", "New to the garden"]]
+            table = table.merge(species_catalog[["Com_Name", "Conservation"]].drop_duplicates("Com_Name").astype(
+                {"Com_Name": "object"}), on="Com_Name", how="left")
+            table = table.rename(columns={"Com_Name": "Species"})
+            table["First seen"] = table["First seen"].dt.strftime("%d %b %Y")
+            if not multi_year:
+                table = table.drop(columns="New to the garden")
+            st.dataframe(table, hide_index=True, width="stretch")
+
+    else:
         ctrl1, ctrl2 = st.columns([1, 1])
         with ctrl1:
             tr_res = st.radio("Group by", ["Week", "Month"], horizontal=True, key="trends_res")
@@ -4992,225 +5212,6 @@ elif page == "Trends":
         if top_colour == "Conservation":
             conservation_key()
 
-        st.divider()
-
-        # ── Year list ──
-        st.subheader("Year list")
-        st.caption("How many different species have been recorded so far each year. The shaded band is an "
-                   "estimate of how many species are detectable here in total, so the gap shows how many "
-                   "are probably still to find.")
-        tr_df["doy"] = tr_df["timestamp"].dt.dayofyear
-        first_seen = (
-            tr_df.groupby(["year", "Com_Name"])["timestamp"].min().reset_index(name="First seen")
-        )
-        first_year_ever = first_seen.groupby("Com_Name")["year"].transform("min")
-        first_seen["New to the garden"] = first_seen["year"] == first_year_ever
-        first_seen["doy"] = first_seen["First seen"].dt.dayofyear
-
-        latest_year = tr_years[-1]
-        latest = first_seen[first_seen["year"] == latest_year]
-        yr_rows = tr_df[tr_df["year"] == latest_year]
-        _, chao_est, chao_lo, chao_hi = chao2_estimate(
-            yr_rows.groupby("Com_Name")["timestamp"].apply(lambda t: t.dt.date.nunique()).to_numpy(),
-            yr_rows["timestamp"].dt.date.nunique())
-        to_find = max(0, round(chao_est) - len(latest))
-        m1, m2, m3 = st.columns(3)
-        m1.metric(f"Species in {latest_year}", f"{len(latest):,}")
-        m2.metric("Estimated detectable here", f"{chao_est:,.0f}",
-                  help=f"95% range {chao_lo:,.0f}–{chao_hi:,.0f}. Estimated from how many species were heard "
-                       "on only one or two days (Chao2; see Data Quality → Methods). Many species heard "
-                       "only once or twice suggests more are still to be found.")
-        m3.metric("Probably still to find", f"{to_find:,}",
-                  help=f"Estimated detectable minus recorded so far (95% range "
-                       f"{max(0, round(chao_lo) - len(latest)):,}–{max(0, round(chao_hi) - len(latest)):,}).")
-        if multi_year:
-            st.caption(f"{int(latest['New to the garden'].sum()):,} of {latest_year}'s species are new to the "
-                       "garden (never recorded in an earlier year).")
-        if detection_filter == "all":
-            st.warning("The estimate counts species heard on just one or two days, so misidentifications inflate "
-                       "it. With 'Everything BirdNET recorded' selected under Filter birds it will be too "
-                       "high; 'Verified' gives a fairer figure.")
-
-        curve_rows = []
-        for yr in tr_years:
-            doys = np.sort(first_seen.loc[first_seen["year"] == yr, "doy"].to_numpy())
-            # Start the line when recording began that year, not on 1 January.
-            for d in range(int(doys[0]), 367):
-                curve_rows.append({"Year": str(yr), "Day of year": d,
-                                   "Species": int(np.searchsorted(doys, d, side="right"))})
-        curve = pd.DataFrame(curve_rows)
-        # Don't draw the current year's line past today.
-        today = datetime.date.today()
-        curve = curve[~((curve["Year"] == str(today.year)) & (curve["Day of year"] > today.timetuple().tm_yday))]
-        fig = px.line(curve, x="Day of year", y="Species", color="Year",
-                      color_discrete_sequence=NATURE_PALETTE)
-        fig.update_traces(line=dict(width=2.5))
-        if chao_est > len(latest):
-            # Where the list is heading: the estimated total and its 95% range.
-            fig.add_hrect(y0=chao_lo, y1=chao_hi, fillcolor=NEWS_BAND, line_width=0, layer="below")
-            fig.add_hline(y=chao_est, line=dict(color=NEWS_TYPICAL, width=1.5, dash="dash"),
-                          annotation_text=f"estimated detectable: {chao_est:,.0f} ({chao_lo:,.0f}–{chao_hi:,.0f})",
-                          annotation_position="top left", annotation_font_size=11)
-            fig.update_yaxes(range=[0, chao_hi * 1.08])  # shapes don't widen the axis by themselves
-        fig.update_layout(
-            height=320, showlegend=multi_year,
-            xaxis=dict(tickmode="array",
-                       tickvals=[1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335],
-                       ticktext=list(MONTH_LABELS.values()), title=""),
-        )
-        st.plotly_chart(style_fig(fig), width="stretch")
-
-        with st.expander(f"First sighting of each species in {latest_year}"):
-            table = latest.sort_values("First seen")[["Com_Name", "First seen", "New to the garden"]]
-            table = table.merge(species_catalog[["Com_Name", "Conservation"]].drop_duplicates("Com_Name").astype(
-                {"Com_Name": "object"}), on="Com_Name", how="left")
-            table = table.rename(columns={"Com_Name": "Species"})
-            table["First seen"] = table["First seen"].dt.strftime("%d %b %Y")
-            if not multi_year:
-                table = table.drop(columns="New to the garden")
-            st.dataframe(table, hide_index=True, width="stretch")
-
-        st.divider()
-
-        # ── Migration timeline ──
-        st.subheader("Migration timeline")
-        st.caption(
-            "When each migrant was heard: a tick for every day it was recorded, on a line from first to last. "
-            "Sorted by arrival. ◀ means it was already here at the start of the period shown, and ▶ that it was still being heard at the end, "
-            "so the true arrival or departure is outside the record. Uses the Filter birds settings, so stray "
-            "misidentifications don't stretch the dates."
-        )
-        mig_groups = {"Summer visitor": "Summer visitors", "Winter visitor": "Winter visitors",
-                      "Passage migrant": "Passage migrants"}
-        mig_status = st.radio("Show", list(mig_groups), format_func=mig_groups.get, horizontal=True,
-                              key="mig_status", label_visibility="collapsed")
-        mig = tr_df[tr_df["UK_Status"] == mig_status].assign(date=lambda d: d["timestamp"].dt.normalize())
-        if mig.empty:
-            st.info(f"No {mig_groups[mig_status].lower()} recorded for the current filters.")
-        else:
-            # Winter visitors straddle the new year, so their seasons run July to June.
-            if mig_status == "Winter visitor":
-                mig["season"] = np.where(mig["date"].dt.month >= 7, mig["date"].dt.year, mig["date"].dt.year - 1)
-                season_name = lambda y: f"winter {y}/{(y + 1) % 100:02d}"
-            else:
-                mig["season"] = mig["date"].dt.year
-                season_name = lambda y: str(y)
-            seasons = sorted(mig["season"].unique())
-            season = seasons[-1]
-            if len(seasons) > 1:
-                season = st.selectbox("Season", seasons, index=len(seasons) - 1, format_func=season_name,
-                                      key=f"mig_season_{mig_status}")
-            sea = mig[mig["season"] == season]
-            rec_start = tr_df["timestamp"].min().normalize()
-            rec_end = tr_df["timestamp"].max().normalize()
-            per_sp = (sea.groupby("Com_Name")["date"].agg(first="min", last="max", days="nunique")
-                      .sort_values("first", ascending=False))
-            per_sp["before"] = per_sp["first"] <= rec_start + pd.Timedelta(days=2)
-            per_sp["after"] = per_sp["last"] >= rec_end - pd.Timedelta(days=2)
-            fig = go.Figure()
-            for sp, r in per_sp.iterrows():
-                fig.add_trace(go.Scatter(x=[r["first"], r["last"]], y=[sp, sp], mode="lines",
-                                         line=dict(color="#d9d8d0", width=6), hoverinfo="skip", showlegend=False))
-            ticks = sea.drop_duplicates(["Com_Name", "date"])
-            fig.add_trace(go.Scatter(
-                x=ticks["date"], y=ticks["Com_Name"], mode="markers", showlegend=False,
-                marker=dict(symbol="line-ns-open", size=11, color=PRIMARY, line=dict(width=2, color=PRIMARY)),
-                hovertemplate="%{y}<br>heard %{x|%a %d %b %Y}<extra></extra>",
-            ))
-            for flag, col, sym, text in (("before", "first", "◀", "already here at the start of the period shown"),
-                                         ("after", "last", "▶", "still being heard")):
-                f = per_sp[per_sp[flag]]
-                if len(f):
-                    fig.add_trace(go.Scatter(
-                        x=f[col], y=f.index, mode="text", text=[sym] * len(f), showlegend=False,
-                        textposition="middle left" if flag == "before" else "middle right",
-                        textfont=dict(color="#6b6a63", size=12),
-                        hovertemplate="%{y}: " + text + "<extra></extra>",
-                    ))
-            fig.update_layout(height=max(220, 26 * len(per_sp) + 80),
-                              yaxis=dict(title="", categoryorder="array", categoryarray=list(per_sp.index)),
-                              xaxis=dict(title="", tickformat="%b", dtick="M1"))
-            st.plotly_chart(style_fig(fig), width="stretch", key="migration_timeline")
-            with st.expander(f"Dates for {len(per_sp)} {mig_groups[mig_status].lower()}"):
-                tbl = per_sp.iloc[::-1].reset_index().rename(columns={"Com_Name": "Species"})
-                tbl["First heard"] = tbl["first"].dt.strftime("%d %b %Y") + np.where(tbl["before"], " (or earlier)", "")
-                tbl["Last heard"] = tbl["last"].dt.strftime("%d %b %Y") + np.where(tbl["after"], " (still here)", "")
-                st.dataframe(tbl[["Species", "First heard", "Last heard", "days"]].rename(
-                    columns={"days": "Days heard"}), hide_index=True, width="stretch")
-
-        st.divider()
-
-        # ── Community make-up ──
-        st.subheader("Community make-up")
-        st.caption(f"How many different species from each group were recorded each {unit}.")
-        comp_mode = st.radio(
-            "Group species by", ["UK Status", "Diet", "Conservation", "Habitat"], horizontal=True,
-            key="comp_over_time",
-            help="Conservation: the UK Birds of Conservation Concern lists (BoCC5, 2021). Red = highest "
-                 "concern. Diet: AVONET trophic niche (Tobias et al. 2022). Habitat: " + HABITAT_HELP)
-        comp_col = {"UK Status": "UK_Status", "Diet": "Diet", "Conservation": "Conservation",
-                    "Habitat": "Habitat"}[comp_mode]
-        comp_src = tr_df[["period", "Com_Name", "Sci_Name"] + ([comp_col] if comp_col != "Habitat" else [])]
-        if comp_col == "Habitat":
-            comp_src = comp_src.assign(Habitat=habitat_of(comp_src["Sci_Name"]))
-        comp = comp_src.groupby(["period", comp_col])["Com_Name"].nunique().reset_index(name="Species")
-        if comp_col == "Conservation":
-            group_order = [c for c in CONSERVATION_ORDER if c in set(comp[comp_col])]
-        elif comp_col == "Habitat":
-            group_order = [c for c in HABITAT_ORDER if c in set(comp[comp_col])]
-        else:
-            group_order = comp.groupby(comp_col)["Species"].sum().sort_values(ascending=False).index.tolist()
-        cmap = {"UK_Status": status_color_map(comp[comp_col].unique()), "Diet": DIET_COLORS,
-                "Conservation": CONSERVATION_COLORS, "Habitat": HABITAT_COLORS}[comp_col]
-        fig = px.bar(comp, x="period", y="Species", color=comp_col, color_discrete_map=cmap,
-                     category_orders={comp_col: group_order},
-                     labels={"period": "", "Species": f"Species per {unit}", comp_col: comp_mode})
-        fig.update_traces(marker_line_width=0)
-        fig.update_layout(height=360, barmode="stack", bargap=0.1)
-        st.plotly_chart(style_fig(fig), width="stretch")
-        if comp_col == "Conservation":
-            conservation_key()
-        elif comp_col == "Habitat":
-            st.caption(HABITAT_HELP)
-
-        st.divider()
-
-        # ── Diversity ──
-        st.subheader("Diversity")
-        div_index = st.radio(
-            "Index", ["Shannon", "Simpson"], horizontal=True, key="div_index",
-            help=(
-                "Both indices rise when there are more species and when detections are spread "
-                "evenly between them, rather than dominated by a few. Shannon is more sensitive "
-                "to rare species; Simpson to the commonest ones."
-            ),
-        )
-        st.caption(
-            "Higher means a richer, more even mix of species. A drop can mean fewer species, "
-            "or one or two species dominating the recordings."
-        )
-
-        def diversity(counts):
-            p = counts / counts.sum()
-            return float(-(p * np.log(p)).sum()) if div_index == "Shannon" else float(1 - (p ** 2).sum())
-
-        group_cols = ["year", "season_pos"] if compare_years else ["period"]
-        div = (
-            tr_df.groupby(group_cols)["Com_Name"]
-            .apply(lambda s: diversity(s.value_counts().to_numpy(dtype=float)))
-            .reset_index(name="Index")
-        )
-        y_title = "Shannon index (H′)" if div_index == "Shannon" else "Simpson index (1 − D)"
-        if compare_years:
-            div["Year"] = div["year"].astype(str)
-            fig = px.line(div, x="season_pos", y="Index", color="Year", markers=True,
-                          labels={"Index": y_title}, color_discrete_sequence=NATURE_PALETTE)
-            fig.update_layout(xaxis=season_axis)
-        else:
-            fig = px.line(div, x="period", y="Index", markers=True, labels={"period": "", "Index": y_title})
-            fig.update_traces(line=dict(color=SECONDARY, width=2), marker=dict(size=5, color=SECONDARY))
-        fig.update_layout(height=320)
-        st.plotly_chart(style_fig(fig), width="stretch")
 
 # ── Daily Rhythms ───────────────────────────────────────────────────────────
 elif page == "Daily Rhythms":
@@ -5230,7 +5231,6 @@ elif page == "Daily Rhythms":
     rh_view = page_tabs("rhythms", {
         "Time of day": (":material/schedule:", "When in the day birds are busiest"),
         "Dawn chorus": (":material/wb_twilight:", "When singing starts each morning"),
-        "Weather": (":material/partly_cloudy_day:", "How temperature, rain and wind affect activity"),
     })
 
     if rh_view == "Time of day":
@@ -5324,7 +5324,7 @@ elif page == "Daily Rhythms":
             tod_chart(tod_base, None)
 
         st.divider()
-        st.subheader("Through the year")
+        st.subheader("Daily pattern through the year")
         st.caption("Average detections per day in each hour, by month. Shows how the active part of the day "
                    "stretches and shrinks with the seasons.")
         hm = filtered.dropna(subset=["timestamp"])
@@ -5651,144 +5651,6 @@ elif page == "Daily Rhythms":
                         st.plotly_chart(style_fig(fig), width="stretch")
             else:
                 st.info("Could not fetch sunrise data.")
-
-    else:
-        w_df = filtered.dropna(subset=["timestamp"]).copy(deep=False)
-        weather_hourly = weather_daily = None
-        if not w_df.empty:
-            weather_hourly, weather_daily = fetch_weather(
-                float(w_df["Lat"].mode().iloc[0]), float(w_df["Lon"].mode().iloc[0]),
-                w_df["timestamp"].min().strftime("%Y-%m-%d"), w_df["timestamp"].max().strftime("%Y-%m-%d"),
-            )
-        if w_df.empty:
-            st.info("No detection data available for weather analysis.")
-        elif weather_daily is None:
-            st.error("Could not fetch weather data from Open-Meteo.")
-        else:
-            w_df["date"] = w_df["timestamp"].dt.date
-            daily_merged = (
-                w_df.groupby("date")
-                .agg(det_count=("Com_Name", "size"), species_count=("Com_Name", "nunique"))
-                .reset_index()
-                .merge(weather_daily, on="date", how="inner")
-            )
-            w_measure = st.radio("Measure", ["Detections", "Species"], horizontal=True, key="w_measure",
-                                 help="Compare weather with the number of detections, or with how many "
-                                      "different species were recorded, per day.")
-            m_col = "det_count" if w_measure == "Detections" else "species_count"
-            m_label = "Detections per day" if w_measure == "Detections" else "Species per day"
-            st.caption("Each comparison uses whole days: that day's weather against that day's birds.")
-
-            def with_trend(fig, x_col):
-                mask = daily_merged[x_col].notna()
-                if mask.sum() > 2:
-                    z = np.polyfit(daily_merged.loc[mask, x_col], daily_merged.loc[mask, m_col], 1)
-                    xs = np.linspace(daily_merged[x_col].min(), daily_merged[x_col].max(), 50)
-                    fig.add_scatter(x=xs, y=np.polyval(z, xs), mode="lines", name="Trend",
-                                    line=dict(color=PRIMARY, width=2, dash="dash"))
-                return fig
-
-            # ── Temperature ──
-            st.subheader("Temperature")
-            fig = px.scatter(
-                daily_merged, x="temp_max", y=m_col, color="precip_sum",
-                color_continuous_scale=[[0, "#f5f3ee"], [0.5, "#6a90b0"], [1, "#4a5c70"]],
-                labels={"temp_max": "Day's high (°C)", m_col: m_label, "precip_sum": "Rain (mm)"},
-                hover_data={"date": True},
-            )
-            fig.update_traces(marker=dict(size=8, opacity=0.7, line=dict(width=0.5, color="#1a2416")),
-                              selector=dict(mode="markers"))
-            fig.update_layout(height=360)
-            st.plotly_chart(style_fig(with_trend(fig, "temp_max")), width="stretch")
-
-            st.divider()
-
-            # ── Rain ──
-            st.subheader("Rain")
-            rain_thresh = st.slider("Count a day as rainy from (mm)", 0.0, 10.0, 1.0, 0.5, key="w_rain_thresh")
-            daily_merged["day_type"] = np.where(daily_merged["precip_sum"] >= rain_thresh, "Rainy", "Dry")
-            by_type = daily_merged.groupby("day_type")[m_col].agg(["mean", "size"])
-            r1, r2, r3, r4 = st.columns(4)
-            r1.metric("Rainy days", f"{int(by_type['size'].get('Rainy', 0)):,}")
-            r2.metric("Dry days", f"{int(by_type['size'].get('Dry', 0)):,}")
-            r3.metric(f"{w_measure} on rainy days",
-                      f"{by_type['mean'].get('Rainy', float('nan')):,.0f}" if "Rainy" in by_type.index else "—")
-            r4.metric(f"{w_measure} on dry days",
-                      f"{by_type['mean'].get('Dry', float('nan')):,.0f}" if "Dry" in by_type.index else "—")
-
-            rainy_dates = set(daily_merged.loc[daily_merged["day_type"] == "Rainy", "date"])
-            dry_dates = set(daily_merged.loc[daily_merged["day_type"] == "Dry", "date"])
-            w_df["day_type"] = np.where(w_df["date"].isin(rainy_dates), "Rainy",
-                                        np.where(w_df["date"].isin(dry_dates), "Dry", None))
-            profile = (
-                w_df.dropna(subset=["day_type"]).groupby(["day_type", "hour"]).size()
-                .unstack(fill_value=0).reindex(columns=range(24), fill_value=0)
-            )
-            profile = profile.div(
-                pd.Series({"Rainy": max(len(rainy_dates), 1), "Dry": max(len(dry_dates), 1)}).reindex(profile.index),
-                axis=0,
-            )
-            long = profile.reset_index().melt(id_vars="day_type", var_name="hour", value_name="per_day")
-            fig = px.line(long, x="hour", y="per_day", color="day_type", markers=True,
-                          color_discrete_map={"Rainy": SECONDARY, "Dry": TERTIARY},
-                          labels={"hour": "Hour of day", "per_day": "Detections per day", "day_type": ""},
-                          title="Hour by hour: rainy vs dry days")
-            fig.update_traces(line=dict(width=2), marker=dict(size=5))
-            fig.update_layout(xaxis=dict(dtick=2), height=320)
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-            st.divider()
-
-            # ── Wind ──
-            st.subheader("Wind")
-            wind_labels = ["Calm (0–10)", "Light (10–20)", "Moderate (20–30)", "Strong (30+)"]
-            daily_merged["wind_bracket"] = pd.cut(daily_merged["wind_max"], bins=[0, 10, 20, 30, 1000],
-                                                  labels=wind_labels, right=False)
-            wind_agg = (
-                daily_merged.groupby("wind_bracket", observed=True)
-                .agg(value=(m_col, "mean"), days=("date", "count")).reset_index()
-            )
-            fig = px.bar(wind_agg, x="wind_bracket", y="value", text="days",
-                         labels={"wind_bracket": "Day's strongest wind (km/h)", "value": m_label})
-            fig.update_traces(marker_color=PRIMARY, marker_line_width=0,
-                              texttemplate="%{text} days", textposition="outside")
-            fig.update_layout(height=320)
-            st.plotly_chart(style_fig(fig), width="stretch")
-
-            # ── Which species respond to the weather ──
-            st.divider()
-            st.subheader("Which species respond to the weather")
-            wx_choice = st.radio("Weather", list(WEATHER_EFFECT_VARS), horizontal=True, key="w_sp_var")
-            wx_col, wx_high, wx_low = WEATHER_EFFECT_VARS[wx_choice]
-            if wx_choice == "Rain":
-                wx_low = f"dry days (under {rain_thresh:g} mm)"
-                wx_high = f"rainy days ({rain_thresh:g} mm or more)"
-            st.caption(
-                f"Each species' activity on {wx_high} compared with {wx_low}, within the same month, so the "
-                "time of year doesn't count as weather. A species needs to be heard on 20+ days to be included. "
-                "**Filled dots** are clear differences, still significant after allowing for testing many "
-                "species at once; **hollow dots** are possible differences that may be chance. Wind and rain "
-                "also make birds harder to hear, so compare each species with the *All birds* line."
-            )
-            day_counts = w_df.groupby(["date", "Com_Name"]).size().reset_index(name="n")
-            effects = species_weather_effects(
-                day_counts, weather_daily[["date", "temp_max", "precip_sum", "wind_max"]],
-                wx_col, rain_thresh)
-            if effects.empty:
-                st.info("Not enough days to compare yet. Choose a longer period in the sidebar "
-                        "(All time works best).")
-            else:
-                all_birds = effects[effects["Species"] == "All birds"]
-                spp = effects[effects["Species"] != "All birds"]
-                shown = spp[spp["evidence"] != "No clear difference"]
-                if shown.empty:
-                    st.info(f"No species is clearly more or less active on {wx_high} in this period.")
-                else:
-                    effect_dot_plot(shown, all_birds, f"Activity on {wx_high} vs {wx_low}",
-                                    key=f"w_sp_chart_{wx_choice}")
-                with st.expander(f"All {len(spp)} species tested"):
-                    effect_table(spp)
-                    st.caption("Method: Data Quality → Methods, section 7.")
 
 # ── Data Quality ─────────────────────────────────────────────────
 elif page == "Data Quality":
@@ -6338,7 +6200,8 @@ elif page in ("Species", "Community"):
             })
         else:
             sp_view = page_tabs("community", {
-                "Through the year": (":material/calendar_month:", "When each species is about, month by month"),
+                "Seasonal calendar": (":material/calendar_month:", "When each species is about, and when migrants come and go"),
+                "Make-up & diversity": (":material/donut_small:", "Which kinds of bird make up the garden, and how varied it is"),
                 "How species relate": (":material/hub:", "Which birds behave alike and turn up together"),
                 "Conservation": (":material/shield:", "Red and Amber listed birds, and the groups the UK tracks"),
             })
@@ -6641,7 +6504,8 @@ elif page in ("Species", "Community"):
                     },
                 )
 
-        elif sp_view == "Through the year":
+        elif sp_view == "Seasonal calendar":
+            st.subheader("Month by month")
             st.caption("When each species is about through the year. Darker means more activity that month.")
             ph1, ph2 = st.columns(2)
             pheno_top_n = ph1.slider("Number of species", 5, 60, 25, key="pheno_top_n")
@@ -6665,6 +6529,167 @@ elif page in ("Species", "Community"):
             fig.update_traces(hovertemplate="%{y}, %{x}: %{z}<extra></extra>")
             fig.update_layout(height=max(360, len(pheno_species) * 22 + 60), coloraxis_showscale=False,
                               xaxis=dict(side="top"))
+            st.plotly_chart(style_fig(fig), width="stretch")
+
+            st.divider()
+
+            # ── Migration timeline ──
+            st.subheader("Migration timeline")
+            st.caption(
+                "When each migrant was heard: a tick for every day it was recorded, on a line from first to last. "
+                "Sorted by arrival. ◀ means it was already here at the start of the period shown, and ▶ that it was still being heard at the end, "
+                "so the true arrival or departure is outside the record. Uses the Filter birds settings, so stray "
+                "misidentifications don't stretch the dates."
+            )
+            mig_groups = {"Summer visitor": "Summer visitors", "Winter visitor": "Winter visitors",
+                          "Passage migrant": "Passage migrants"}
+            mig_status = st.radio("Show", list(mig_groups), format_func=mig_groups.get, horizontal=True,
+                                  key="mig_status", label_visibility="collapsed")
+            mig = sp_all[sp_all["UK_Status"] == mig_status].assign(date=lambda d: d["timestamp"].dt.normalize())
+            if mig.empty:
+                st.info(f"No {mig_groups[mig_status].lower()} recorded for the current filters.")
+            else:
+                # Winter visitors straddle the new year, so their seasons run July to June.
+                if mig_status == "Winter visitor":
+                    mig["season"] = np.where(mig["date"].dt.month >= 7, mig["date"].dt.year, mig["date"].dt.year - 1)
+                    season_name = lambda y: f"winter {y}/{(y + 1) % 100:02d}"
+                else:
+                    mig["season"] = mig["date"].dt.year
+                    season_name = lambda y: str(y)
+                seasons = sorted(mig["season"].unique())
+                season = seasons[-1]
+                if len(seasons) > 1:
+                    season = st.selectbox("Season", seasons, index=len(seasons) - 1, format_func=season_name,
+                                          key=f"mig_season_{mig_status}")
+                sea = mig[mig["season"] == season]
+                rec_start = sp_all["timestamp"].min().normalize()
+                rec_end = sp_all["timestamp"].max().normalize()
+                per_sp = (sea.groupby("Com_Name")["date"].agg(first="min", last="max", days="nunique")
+                          .sort_values("first", ascending=False))
+                per_sp["before"] = per_sp["first"] <= rec_start + pd.Timedelta(days=2)
+                per_sp["after"] = per_sp["last"] >= rec_end - pd.Timedelta(days=2)
+                fig = go.Figure()
+                for sp, r in per_sp.iterrows():
+                    fig.add_trace(go.Scatter(x=[r["first"], r["last"]], y=[sp, sp], mode="lines",
+                                             line=dict(color="#d9d8d0", width=6), hoverinfo="skip", showlegend=False))
+                ticks = sea.drop_duplicates(["Com_Name", "date"])
+                fig.add_trace(go.Scatter(
+                    x=ticks["date"], y=ticks["Com_Name"], mode="markers", showlegend=False,
+                    marker=dict(symbol="line-ns-open", size=11, color=PRIMARY, line=dict(width=2, color=PRIMARY)),
+                    hovertemplate="%{y}<br>heard %{x|%a %d %b %Y}<extra></extra>",
+                ))
+                for flag, col, sym, text in (("before", "first", "◀", "already here at the start of the period shown"),
+                                             ("after", "last", "▶", "still being heard")):
+                    f = per_sp[per_sp[flag]]
+                    if len(f):
+                        fig.add_trace(go.Scatter(
+                            x=f[col], y=f.index, mode="text", text=[sym] * len(f), showlegend=False,
+                            textposition="middle left" if flag == "before" else "middle right",
+                            textfont=dict(color="#6b6a63", size=12),
+                            hovertemplate="%{y}: " + text + "<extra></extra>",
+                        ))
+                fig.update_layout(height=max(220, 26 * len(per_sp) + 80),
+                                  yaxis=dict(title="", categoryorder="array", categoryarray=list(per_sp.index)),
+                                  xaxis=dict(title="", tickformat="%b", dtick="M1"))
+                st.plotly_chart(style_fig(fig), width="stretch", key="migration_timeline")
+                with st.expander(f"Dates for {len(per_sp)} {mig_groups[mig_status].lower()}"):
+                    tbl = per_sp.iloc[::-1].reset_index().rename(columns={"Com_Name": "Species"})
+                    tbl["First heard"] = tbl["first"].dt.strftime("%d %b %Y") + np.where(tbl["before"], " (or earlier)", "")
+                    tbl["Last heard"] = tbl["last"].dt.strftime("%d %b %Y") + np.where(tbl["after"], " (still here)", "")
+                    st.dataframe(tbl[["Species", "First heard", "Last heard", "days"]].rename(
+                        columns={"days": "Days heard"}), hide_index=True, width="stretch")
+
+        elif sp_view == "Make-up & diversity":
+            mk_df = sp_all.copy(deep=False)
+            mk_df["year"] = mk_df["timestamp"].dt.year.astype(int)
+            mk_c1, mk_c2 = st.columns([1, 1])
+            mk_res = mk_c1.radio("Group by", ["Week", "Month"], horizontal=True, key="community_res")
+            compare_years = False
+            if mk_df["year"].nunique() >= 2:
+                compare_years = mk_c2.toggle("Compare years", value=False, key="community_compare_years",
+                                             help="Overlay each year's diversity on the same January–December axis.")
+            mk_df["period"] = mk_df["timestamp"].dt.to_period("W" if mk_res == "Week" else "M").dt.start_time
+            mk_df["season_pos"] = mk_df["week"] if mk_res == "Week" else mk_df["month"]
+            season_axis = (
+                dict(title="Week of year", dtick=4)
+                if mk_res == "Week"
+                else dict(title="Month", tickmode="array",
+                          tickvals=list(MONTH_LABELS.keys()), ticktext=list(MONTH_LABELS.values()))
+            )
+            unit = mk_res.lower()
+
+            # ── Community make-up ──
+            st.subheader("Community make-up")
+            st.caption(f"How many different species from each group were recorded each {unit}.")
+            comp_mode = st.radio(
+                "Group species by", ["UK Status", "Diet", "Conservation", "Habitat"], horizontal=True,
+                key="comp_over_time",
+                help="Conservation: the UK Birds of Conservation Concern lists (BoCC5, 2021). Red = highest "
+                     "concern. Diet: AVONET trophic niche (Tobias et al. 2022). Habitat: " + HABITAT_HELP)
+            comp_col = {"UK Status": "UK_Status", "Diet": "Diet", "Conservation": "Conservation",
+                        "Habitat": "Habitat"}[comp_mode]
+            comp_src = mk_df[["period", "Com_Name", "Sci_Name"] + ([comp_col] if comp_col != "Habitat" else [])]
+            if comp_col == "Habitat":
+                comp_src = comp_src.assign(Habitat=habitat_of(comp_src["Sci_Name"]))
+            comp = comp_src.groupby(["period", comp_col])["Com_Name"].nunique().reset_index(name="Species")
+            if comp_col == "Conservation":
+                group_order = [c for c in CONSERVATION_ORDER if c in set(comp[comp_col])]
+            elif comp_col == "Habitat":
+                group_order = [c for c in HABITAT_ORDER if c in set(comp[comp_col])]
+            elif comp_col == "UK_Status":
+                group_order = attribute_colours("UK status", comp[comp_col])[1]
+            else:
+                group_order = comp.groupby(comp_col)["Species"].sum().sort_values(ascending=False).index.tolist()
+            cmap = {"UK_Status": status_color_map(comp[comp_col].unique()), "Diet": DIET_COLORS,
+                    "Conservation": CONSERVATION_COLORS, "Habitat": HABITAT_COLORS}[comp_col]
+            fig = px.bar(comp, x="period", y="Species", color=comp_col, color_discrete_map=cmap,
+                         category_orders={comp_col: group_order},
+                         labels={"period": "", "Species": f"Species per {unit}", comp_col: comp_mode})
+            fig.update_traces(marker_line_width=0)
+            fig.update_layout(height=360, barmode="stack", bargap=0.1)
+            st.plotly_chart(style_fig(fig), width="stretch")
+            if comp_col == "Conservation":
+                conservation_key()
+            elif comp_col == "Habitat":
+                st.caption(HABITAT_HELP)
+
+            st.divider()
+
+            # ── Diversity ──
+            st.subheader("Diversity")
+            div_index = st.radio(
+                "Index", ["Shannon", "Simpson"], horizontal=True, key="div_index",
+                help=(
+                    "Both indices rise when there are more species and when detections are spread "
+                    "evenly between them, rather than dominated by a few. Shannon is more sensitive "
+                    "to rare species; Simpson to the commonest ones."
+                ),
+            )
+            st.caption(
+                "Higher means a richer, more even mix of species. A drop can mean fewer species, "
+                "or one or two species dominating the recordings."
+            )
+
+            def diversity(counts):
+                p = counts / counts.sum()
+                return float(-(p * np.log(p)).sum()) if div_index == "Shannon" else float(1 - (p ** 2).sum())
+
+            group_cols = ["year", "season_pos"] if compare_years else ["period"]
+            div = (
+                mk_df.groupby(group_cols)["Com_Name"]
+                .apply(lambda s: diversity(s.value_counts().to_numpy(dtype=float)))
+                .reset_index(name="Index")
+            )
+            y_title = "Shannon index (H′)" if div_index == "Shannon" else "Simpson index (1 − D)"
+            if compare_years:
+                div["Year"] = div["year"].astype(str)
+                fig = px.line(div, x="season_pos", y="Index", color="Year", markers=True,
+                              labels={"Index": y_title}, color_discrete_sequence=NATURE_PALETTE)
+                fig.update_layout(xaxis=season_axis)
+            else:
+                fig = px.line(div, x="period", y="Index", markers=True, labels={"period": "", "Index": y_title})
+                fig.update_traces(line=dict(color=SECONDARY, width=2), marker=dict(size=5, color=SECONDARY))
+            fig.update_layout(height=320)
             st.plotly_chart(style_fig(fig), width="stretch")
 
         elif sp_view == "How species relate":
@@ -6933,8 +6958,8 @@ elif page in ("Species", "Community"):
         elif sp_view == "Conservation":
             st.caption("Uses the UK Birds of Conservation Concern lists (BoCC5, 2021) and the period chosen "
                        "in the sidebar; 'All time' gives the fullest picture. For the habitat groups behind "
-                       "the UK's farmland, woodland and wetland bird indicators, see Trends → Community "
-                       "make-up → Habitat.")
+                       "the UK's farmland, woodland and wetland bird indicators, see Community → "
+                       "Make-up & diversity, grouped by Habitat.")
             cons_df = sp_all[["timestamp", "date", "Com_Name", "Sci_Name", "Conservation"]]
             heard = cons_df.drop_duplicates("Com_Name")
             n_red = int((heard["Conservation"] == "Red").sum())
