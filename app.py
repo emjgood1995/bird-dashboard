@@ -452,8 +452,22 @@ st.markdown("""
     fill: #ffffff !important;
   }
   [data-testid="stSidebarCollapseButton"]:hover,
-  [data-testid="stSidebarNavExpandButton"]:hover {
+  [data-testid="stSidebarNavExpandButton"]:hover,
+  .stApp [data-testid="stExpandSidebarButton"]:hover {
     background: #1F5A66 !important;
+  }
+  /* Sidebar open/close arrows: white on teal. Needs the extra specificity to beat the
+     sidebar's muted-text rule, which otherwise paints the arrows grey on teal. */
+  .stApp section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] span,
+  .stApp section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] [data-testid="stIconMaterial"],
+  .stApp [data-testid="stExpandSidebarButton"] span,
+  .stApp [data-testid="stExpandSidebarButton"] [data-testid="stIconMaterial"] {
+    color: #FFFDF8 !important;
+  }
+  .stApp [data-testid="stExpandSidebarButton"] {
+    background: var(--accent) !important;
+    border: none !important;
+    border-radius: 8px !important;
   }
 </style>
 """, unsafe_allow_html=True)
