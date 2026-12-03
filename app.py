@@ -237,6 +237,8 @@ st.markdown("""
   }
 
   /* Page view switchers (page_tabs helper): styled as a full-width tab bar */
+  /* The invisible scroll-to-top script frame shouldn't take up any space. */
+  [data-testid="stElementContainer"]:has(iframe[height="0"]) { display: none !important; }
   /* Species names in text link to their profile: same colour as the text, dotted underline. */
   .stApp a.sp-link, .stApp a.sp-link:visited {
     color: inherit !important;
@@ -2024,6 +2026,24 @@ def load_diet_map():
         return {}
 
 
+def scroll_to_top_on_change(name, value):
+    """Jump back to the top of the page when a page or tab selection changes.
+
+    Streamlit keeps the scroll position across reruns, so switching page or tab
+    otherwise leaves you partway down the new view.
+    """
+    last_key = f"_last_view_{name}"
+    previous = st.session_state.get(last_key)
+    st.session_state[last_key] = value
+    if previous is None or previous == value:
+        return
+    # A fresh number each time, so Streamlit draws a new frame and the script runs again.
+    n = st.session_state["_scroll_nonce"] = st.session_state.get("_scroll_nonce", 0) + 1
+    import streamlit.components.v1 as components
+    components.html(f"<script>/* {n} */ const m = window.parent.document.querySelector('[data-testid=\"stMain\"]');"
+                    "if (m) m.scrollTo({top: 0});</script>", height=0)
+
+
 def page_tabs(name, views):
     """Full-width tab bar for switching between a page's views.
 
@@ -2031,12 +2051,14 @@ def page_tabs(name, views):
     selected view is rendered, unlike st.tabs, which runs every tab's code.
     Styled by the [class*="st-key-pagetabs_"] CSS rules.
     """
-    return st.radio(
+    view = st.radio(
         "View", list(views),
         format_func=lambda v: f"{views[v][0]}  {v}",
         captions=[desc for _, desc in views.values()],
         horizontal=True, key=f"pagetabs_{name}", label_visibility="collapsed",
     )
+    scroll_to_top_on_change(f"tab_{name}", view)
+    return view
 
 
 
@@ -3988,6 +4010,7 @@ page = st.sidebar.radio(
     key="page",
     label_visibility="collapsed",
 )
+scroll_to_top_on_change("page", page)
 st.sidebar.divider()
 
 def remembered(name, default):
@@ -6172,11 +6195,6 @@ elif page in ("Species", "Community"):
                 st.session_state["se_species"] = _match[0]
             else:
                 st.info(f"{_open} wasn't recorded in the period and filters chosen, so its profile can't be shown.")
-            # Arriving from a table further down another page keeps that scroll position, so
-            # bring the profile into view from the top.
-            import streamlit.components.v1 as components
-            components.html("<script>const m = window.parent.document.querySelector('[data-testid=\"stMain\"]');"
-                            "if (m) m.scrollTo({top: 0});</script>", height=0)
         if st.session_state.get("se_species") not in species_labels:
             st.session_state["se_species"] = bird_of_day
 
