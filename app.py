@@ -566,18 +566,25 @@ SEASON_COLORS = {
 }
 
 
+# One fixed colour per UK status, so a status looks the same on every chart (colour follows the
+# category, never its order). Main statuses use the validated categorical palette in its fixed
+# order; "Other" and admin categories are neutral greys.
+UK_STATUS_ORDER = ["Resident", "Summer visitor", "Winter visitor", "Introduced species", "Passage migrant",
+                   "Scarce visitor", "Rare vagrant", "Reintroduced", "Extinct", "Other",
+                   "Review Recording", "False Positive"]
+UK_STATUS_COLORS = {
+    "Resident": "#2a78d6", "Summer visitor": "#eb6834", "Winter visitor": "#1baf7a",
+    "Introduced species": "#9b2d6e",  # plum: clears colour-blind checks against the three above
+    # Rare in a garden; kept distinct, but they'll seldom share a chart with each other.
+    "Passage migrant": "#eda100", "Scarce visitor": "#e87ba4", "Rare vagrant": "#5a3d1e",
+    "Reintroduced": "#3d3a8c",
+    "Extinct": "#7d7b72", "Other": "#a3a196", "Review Recording": "#c4c3ba", "False Positive": "#c4c3ba",
+}
+
+
 def status_color_map(statuses):
-    """Build a color_discrete_map for a list of status strings."""
-    cmap = {}
-    fallback = [c for c in NATURE_PALETTE if c not in STATUS_COLORS.values()]
-    fi = 0
-    for s in statuses:
-        if s in STATUS_COLORS:
-            cmap[s] = STATUS_COLORS[s]
-        else:
-            cmap[s] = fallback[fi % len(fallback)]
-            fi += 1
-    return cmap
+    """Colour map for UK statuses: the same fixed colour for a status on every chart."""
+    return {s: UK_STATUS_COLORS.get(s, "#a3a196") for s in statuses}
 
 
 def _hex_to_rgb(hex_color: str) -> str:
@@ -1003,7 +1010,8 @@ def attribute_colours(choice, values):
     """(colour map, ordered categories) for one attribute, covering `values`."""
     values = [v for v in dict.fromkeys(values)]
     if choice == "UK status":
-        return status_color_map(values), sorted(values)
+        return status_color_map(values), ([v for v in UK_STATUS_ORDER if v in values]
+                                          + sorted(v for v in values if v not in UK_STATUS_ORDER))
     if choice == "Diet":
         return DIET_COLORS, [d for d in DIET_COLORS if d in values]
     if choice == "Conservation":
@@ -6329,8 +6337,8 @@ elif page == "Species":
                 f'(UK Birds of Conservation Concern 5, 2021)" '
                 f'style="background:{CONSERVATION_COLORS.get(se_cons, "#c4c3ba")};color:{cons_fg} !important;padding:3px 10px;'
                 f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(cons_text)}</span>' +
-                f'<span style="background:{STATUS_COLORS.get(se_status, "#8c9c8c")};'
-                f'color:{text_on(STATUS_COLORS.get(se_status, "#8c9c8c"))} !important;padding:3px 10px;'
+                f'<span style="background:{UK_STATUS_COLORS.get(se_status, "#a3a196")};'
+                f'color:{text_on(UK_STATUS_COLORS.get(se_status, "#a3a196"))} !important;padding:3px 10px;'
                 f'border-radius:8px;font-size:0.85rem;font-weight:600;margin-right:8px">{html.escape(str(se_status))}</span>'
                 f'<span style="background:{DIET_COLORS.get(se_diet, "#8c9c8c")};'
                 f'color:{text_on(DIET_COLORS.get(se_diet, "#8c9c8c"))} !important;padding:3px 10px;'
@@ -6568,10 +6576,13 @@ elif page == "Species":
                     key="nmds_matrix",
                 )
             with nmds_c2:
+                # Same options and colours as every other species chart.
+                if st.session_state.get("nmds_colour") not in SPECIES_COLOUR_OPTIONS:
+                    st.session_state["nmds_colour"] = SPECIES_COLOUR_OPTIONS[0]
                 nmds_colour = st.selectbox(
-                    "Colour dots by",
-                    ["Diet", "UK Status", "Peak Activity Time", "Peak Season"],
-                    key="nmds_colour",
+                    "Colour dots by", SPECIES_COLOUR_OPTIONS, key="nmds_colour",
+                    help="Colour each species by its conservation list (BoCC5), UK status, diet (AVONET) "
+                         "or UK breeding habitat. The outlines group species by when they peak.",
                 )
             with nmds_c3:
                 nmds_min_det = st.slider(
@@ -6653,37 +6664,29 @@ elif page == "Species":
                 nmds_result = nmds_result.merge(dom_tb, on="Species", how="left")
                 nmds_result = nmds_result.merge(peak_season, on="Species", how="left")
 
-                # Select colour column and colour map
-                if nmds_colour == "Diet":
-                    color_col = "Diet"
-                    color_map = DIET_COLORS
-                elif nmds_colour == "UK Status":
-                    color_col = "UK_Status"
-                    color_map = STATUS_COLORS
-                elif nmds_colour == "Peak Activity Time":
-                    color_col = "Dominant_Time_Bucket"
-                    color_map = TIME_BUCKET_COLORS
-                else:  # Peak Season
-                    color_col = "Peak_Season"
-                    color_map = SEASON_COLORS
+                # Dot colours: the shared species attributes and colours used across the dashboard.
+                n_attrs = species_attributes(nmds_result["Species"])
+                for col in ("UK status", "Conservation", "Habitat"):
+                    nmds_result[col] = nmds_result["Species"].astype(str).map(n_attrs[col])
+                nmds_result["Diet"] = nmds_result["Species"].astype(str).map(n_attrs["Diet"])
+                color_map, color_order = attribute_colours(nmds_colour, nmds_result[nmds_colour])
+                nmds_result = nmds_result.rename(columns={"Dominant_Time_Bucket": "Peak time",
+                                                          "Peak_Season": "Peak season"})
 
                 fig_nmds = px.scatter(
                     nmds_result,
                     x="NMDS1", y="NMDS2",
-                    color=color_col,
+                    color=nmds_colour,
                     color_discrete_map=color_map,
+                    category_orders={nmds_colour: color_order},
                     hover_name="Species",
                     hover_data={
-                        "Diet": True,
-                        "UK_Status": True,
-                        "Dominant_Time_Bucket": True,
-                        "Peak_Season": True,
-                        "Detections": True,
-                        "NMDS1": ":.3f",
-                        "NMDS2": ":.3f",
+                        "Conservation": True, "UK status": True, "Diet": True, "Habitat": True,
+                        "Peak time": True, "Peak season": True, "Detections": True,
+                        "NMDS1": False, "NMDS2": False,
                     },
                 )
-                fig_nmds.update_traces(marker=dict(size=10, line=dict(width=1, color="rgba(26,36,22,0.3)")))
+                fig_nmds.update_traces(marker=dict(size=11, line=dict(width=1, color="rgba(30,42,43,0.35)")))
                 # The axes have no units; only distances between dots matter.
                 fig_nmds.update_xaxes(showticklabels=False, title="")
                 fig_nmds.update_yaxes(showticklabels=False, title="")
@@ -6701,24 +6704,11 @@ elif page == "Species":
                     on="Species", how="left",
                 )
 
-                # Pick hull colours and legend title based on the matrix type
-                if nmds_matrix == "Species × Peak Activity Time":
-                    _hull_colors = TIME_BUCKET_COLORS
-                    _hull_title = "Peak activity time"
-                elif nmds_matrix == "Species × Season":
-                    _hull_colors = SEASON_COLORS
-                    _hull_title = "Peak season"
-                elif nmds_matrix == "Species × Month":
-                    # Generate month colours from the heatmap scale
-                    _month_greens = [
-                        "#c8dfa0", "#aed48a", "#94c974", "#7aaa6a", "#6b9e5e",
-                        "#5c8c5c", "#4d7a4d", "#3e683e", "#2d5233", "#3e683e",
-                        "#5c8c5c", "#94c974",
-                    ]
-                    _hull_colors = {m: _month_greens[i] for i, m in enumerate(MONTH_LABELS.values())}
-                    _hull_title = "Peak month"
-
-                _hull_group_title = _hull_title
+                # Outlines group species by when they peak. They're neutral and labelled in place, so
+                # any number of groups (12 months) stays readable and they never compete with the
+                # dot colours.
+                _hull_title = {"Species × Peak Activity Time": "Peak time", "Species × Season": "Peak season",
+                               "Species × Month": "Peak month"}.get(nmds_matrix, "Group")
                 for group_name, grp in nmds_result.groupby("_dominant_matrix_cat"):
                     if len(grp) < 3:
                         continue
@@ -6728,22 +6718,28 @@ elif page == "Species":
                     except Exception:
                         continue
                     hull_idx = list(hull.vertices) + [hull.vertices[0]]
-                    base_color = _hull_colors.get(group_name, "#8c9c8c")
                     fig_nmds.add_trace(go.Scatter(
                         x=pts[hull_idx, 0], y=pts[hull_idx, 1],
-                        mode="lines",
-                        fill="toself",
-                        fillcolor=f"rgba({_hex_to_rgb(base_color)}, 0.10)",
-                        line=dict(color=base_color, width=1.5, dash="dot"),
-                        name=f"{group_name}",
-                        legendgroup=f"hull_{group_name}",
-                        legendgrouptitle_text=_hull_group_title,
-                        showlegend=True,
-                        hoverinfo="skip",
+                        mode="lines", fill="toself",
+                        fillcolor="rgba(94,107,106,0.05)",
+                        line=dict(color="rgba(94,107,106,0.55)", width=1.2, dash="dot"),
+                        name=f"{_hull_title}: {group_name}", showlegend=False,
+                        hoveron="fills", hoverinfo="name",
                     ))
-                    _hull_group_title = None
+                    # Label the group on its outline: at the top-most vertex, just above it.
+                    top = pts[hull.vertices][pts[hull.vertices][:, 1].argmax()]
+                    fig_nmds.add_annotation(
+                        x=top[0], y=top[1], text=str(group_name), showarrow=False, yshift=12,
+                        font=dict(size=12, color="#1E2A2B"), bgcolor="rgba(255,253,248,0.85)",
+                        borderpad=2,
+                    )
 
+                fig_nmds.update_layout(legend=dict(title=nmds_colour))
                 st.plotly_chart(style_fig(fig_nmds), width="stretch")
+                st.caption(f"Dot colour: {nmds_colour if nmds_colour == 'UK status' else nmds_colour.lower()}. Dotted outlines group species by their "
+                           f"{_hull_title.lower()} (labelled on each outline); hover inside one to see it.")
+                if nmds_colour == "Conservation":
+                    conservation_key()
 
                 if stress < 0.05:
                     quality = "excellent"
