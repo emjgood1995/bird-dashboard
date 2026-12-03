@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import html
 import pathlib
+import functools
 import re
 import pandas as pd
 import streamlit as st
@@ -236,6 +237,13 @@ st.markdown("""
   }
 
   /* Page view switchers (page_tabs helper): styled as a full-width tab bar */
+  /* Species names in text link to their profile: same colour as the text, dotted underline. */
+  .stApp a.sp-link, .stApp a.sp-link:visited {
+    color: inherit !important;
+    text-decoration: underline dotted rgba(46, 125, 140, 0.7) !important;
+    text-underline-offset: 3px;
+  }
+  .stApp a.sp-link:hover { color: var(--accent) !important; text-decoration-style: solid !important; }
   .stApp [data-testid="stBaseButton-primary"] [data-testid="stMarkdownContainer"] p,
   .stApp [data-testid="stBaseButton-primary"] p, .stApp [data-testid="stBaseButton-primary"] span {
     color: #FFFDF8 !important;
@@ -3815,8 +3823,8 @@ def render_news_insight(insight, all_data=None, period_data=None, start_date=Non
                         f'stroke="{accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
                         f'{_ICON[icon]}</svg></span>{html.escape(cat_label)}</div>')
             st.markdown(
-                f'{cat_html}{stat_html}<div class="news-headline">{html.escape(str(insight["headline"]))}</div>'
-                f'<div class="news-detail">{html.escape(str(insight["detail"]))}</div>'
+                f'{cat_html}{stat_html}<div class="news-headline">{link_species_html(insight["headline"])}</div>'
+                f'<div class="news-detail">{link_species_html(insight["detail"])}</div>'
                 + ('<div class="news-detail" style="color:#b4532a;margin-top:4px">⚠ This species is unreliable '
                    'at this site: no rule reached 90% correct in calibration.</div>'
                    if species and globals().get("CALIB_RESULTS", {}).get(species, {}).get("status") == "unreliable"
@@ -3847,6 +3855,120 @@ st.markdown(
 
 # ---- Sidebar filters ----
 st.sidebar.header("Explore")
+
+# ---- Species links ----
+# A species name anywhere in the app links to "?sp=<name>&<filters>". Following one reloads
+# the page, so the sidebar filters travel in the link and are restored here, before any
+# widget is created; the profile then opens on Species → One species.
+_qp = st.query_params
+if "sp" in _qp:
+    st.session_state["page"] = "Species"
+    st.session_state["pagetabs_species"] = "One species"
+    st.session_state["_open_species"] = _qp["sp"]
+    st.session_state["_keep_period"] = _qp.get("period", "All time")
+    st.session_state["_keep_time_of_year"] = _qp.get("toy", "Any time of year")
+    if "from" in _qp and "to" in _qp:
+        try:
+            st.session_state["_keep_custom_range"] = (datetime.date.fromisoformat(_qp["from"]),
+                                                      datetime.date.fromisoformat(_qp["to"]))
+        except ValueError:
+            pass
+    st.session_state["f_species"] = [v for v in _qp.get("fs", "").split("|") if v]
+    st.session_state["f_status"] = [v for v in _qp.get("fst", "").split("|") if v]
+    try:
+        if "mc" in _qp:
+            st.session_state["f_min_conf"] = float(_qp["mc"])
+    except ValueError:
+        pass
+    if _qp.get("fd") in ("verified", "one_offs", "all"):
+        st.session_state["f_detections"] = _qp["fd"]
+    st.query_params.clear()
+
+
+def species_href(com):
+    """Link to a species' profile that keeps the current sidebar filters."""
+    from urllib.parse import quote, urlencode
+    ss = st.session_state
+    q = {}
+    if ss.get("_keep_period", "All time") != "All time":
+        q["period"] = ss["_keep_period"]
+        if ss["_keep_period"] == "Custom dates…" and ss.get("_keep_custom_range"):
+            q["from"], q["to"] = (d.isoformat() for d in ss["_keep_custom_range"])
+    if ss.get("_keep_time_of_year", "Any time of year") != "Any time of year":
+        q["toy"] = ss["_keep_time_of_year"]
+    # A species filter that leaves the linked bird out would hide its profile, so drop it then.
+    if ss.get("f_species") and com in ss["f_species"]:
+        q["fs"] = "|".join(ss["f_species"])
+    if ss.get("f_status"):
+        q["fst"] = "|".join(ss["f_status"])
+    if ss.get("f_min_conf") is not None and ss.get("f_min_conf") > globals().get("conf_floor", 0):
+        q["mc"] = f'{ss["f_min_conf"]:.3f}'
+    if ss.get("f_detections", "verified") != "verified":
+        q["fd"] = ss["f_detections"]
+    # The name goes first and unencoded (apart from characters a URL can't hold) so tables
+    # can show it as the link's text.
+    return "?sp=" + quote(com, safe=" '-") + ("&" + urlencode(q) if q else "")
+
+
+SPECIES_LINK_COLUMNS = ("Species", "Com_Name", "BirdNET said")
+SPECIES_LINK_STYLE = "color: #2E7D8C; font-weight: 600"
+_table_counter = iter(range(10_000))  # unique keys for tables, in the order they're drawn
+
+
+def _open_species_from_table(key, col_name, names):
+    """Clicking a species cell opens its profile (same page, so every filter stays as it is)."""
+    cells = st.session_state[key].selection.cells
+    for cell in cells:
+        row, col = (cell.get("row"), cell.get("column")) if isinstance(cell, dict) else cell
+        if col == col_name and 0 <= row < len(names) and pd.notna(names[row]):
+            st.session_state["page"] = "Species"
+            st.session_state["pagetabs_species"] = "One species"
+            st.session_state["_open_species"] = str(names[row])
+            return
+
+
+@functools.lru_cache(maxsize=4)
+def _species_name_pattern(names):
+    # Longest names first, so "Eurasian Blue Tit" wins over "Blue Tit".
+    alts = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?<![\w-])({alts})(?![\w-])")
+
+
+def link_species_html(text):
+    """Escape text for HTML, turning every species name in it into a link to its profile."""
+    text = str(text)
+    names = tuple(sorted(set(species_catalog["Com_Name"].dropna().astype(str))))
+    out, last = [], 0
+    for m in _species_name_pattern(names).finditer(text):
+        out.append(html.escape(text[last:m.start()]))
+        out.append(f'<a class="sp-link" href="{html.escape(species_href(m[0]))}" target="_self">'
+                   f'{html.escape(m[0])}</a>')
+        last = m.end()
+    out.append(html.escape(text[last:]))
+    return "".join(out)
+
+
+def show_table(data, column_config=None, **kwargs):
+    """st.dataframe, with species names (if any) clickable: a click opens that bird's profile."""
+    frame = data.data if hasattr(data, "data") and not isinstance(data, pd.DataFrame) else data
+    if not isinstance(frame, pd.DataFrame) or "on_select" in kwargs:
+        return st.dataframe(data, column_config=column_config, **kwargs)
+    known = set(species_catalog["Com_Name"].astype(str))
+    for col in SPECIES_LINK_COLUMNS:
+        if col not in frame.columns:
+            continue
+        values = frame[col].dropna().astype(str)
+        if values.empty or not values.isin(known).all():
+            continue
+        key = kwargs.pop("key", None) or f"species_table_{next(_table_counter)}"
+        styler = data if data is not frame else frame.style
+        styler = styler.map(lambda v: SPECIES_LINK_STYLE, subset=[col])
+        names = frame[col].tolist()
+        return st.dataframe(
+            styler, column_config=column_config, key=key, selection_mode="single-cell",
+            on_select=lambda: _open_species_from_table(key, col, names), **kwargs)
+    return st.dataframe(data, column_config=column_config, **kwargs)
+
 
 _pages = [
     "Garden News",
@@ -3986,6 +4108,8 @@ with st.sidebar.expander(
 ):
     available_species_rows, _ = detection_dimensions(*db_signature)
     available_species = sorted({row[1] for row in available_species_rows if row[1] is not None})
+    if st.session_state.get("f_species"):
+        st.session_state["f_species"] = [v for v in st.session_state["f_species"] if v in available_species]
     species_list = st.multiselect("Species", available_species, key="f_species",
                                   placeholder="All species")
     status_species_rows, _ = detection_dimensions(*db_signature, species=tuple(species_list))
@@ -3993,10 +4117,16 @@ with st.sidebar.expander(
     available_statuses = sorted(
         species_catalog.loc[species_catalog["Sci_Name"].isin(status_sci_names), "UK_Status"].dropna().unique()
     )
+    if st.session_state.get("f_status"):
+        st.session_state["f_status"] = [v for v in st.session_state["f_status"] if v in available_statuses]
     status_list = st.multiselect("UK status", available_statuses, key="f_status",
                                  placeholder="All statuses")
+    if "f_min_conf" in st.session_state:
+        st.session_state["f_min_conf"] = min(max(float(st.session_state["f_min_conf"]), conf_floor), conf_ceiling)
     min_conf = st.slider(
-        "Minimum confidence", conf_floor, conf_ceiling, conf_floor, key="f_min_conf",
+        "Minimum confidence", conf_floor, conf_ceiling,
+        # A value restored from a link is already in session state; passing a default too warns.
+        **({} if "f_min_conf" in st.session_state else {"value": conf_floor}), key="f_min_conf",
         help=(
             "How sure BirdNET was of each identification. It starts at the lowest "
             "confidence the recorder saves, so nothing is hidden by default. Raising it "
@@ -4280,7 +4410,7 @@ def effect_table(spp):
         Days=lambda t: t["n_high"].astype(str) + " vs " + t["n_low"].astype(str),
     )[["Species", "Change", "Range", "evidence", "Days"]].rename(
         columns={"Range": "95% range", "evidence": "Evidence"})
-    st.dataframe(table, hide_index=True, width="stretch")
+    show_table(table, hide_index=True, width="stretch")
 
 
 def chao2_estimate(days_per_species, n_days):
@@ -4654,7 +4784,7 @@ if page == "Garden News":
                 )
                 species_table["First"] = species_table["First"].dt.strftime(fmt)
                 species_table["Last"] = species_table["Last"].dt.strftime(fmt)
-                st.dataframe(species_table, hide_index=True, width="stretch")
+                show_table(species_table, hide_index=True, width="stretch")
 
             # ── Comings and goings ──
             st.divider()
@@ -4695,7 +4825,7 @@ if page == "Garden News":
                 if arrivals.empty:
                     st.info("No new arrivals this fortnight.")
                 else:
-                    st.dataframe(
+                    show_table(
                         arrivals.assign(first=arrivals["first"].dt.strftime("%d %b"))[
                             ["Com_Name", "first", "detections", "note"]],
                         hide_index=True, width="stretch",
@@ -4708,7 +4838,7 @@ if page == "Garden News":
                 if gone_quiet.empty:
                     st.info("None of the regulars have gone quiet.")
                 else:
-                    st.dataframe(
+                    show_table(
                         gone_quiet.assign(last=gone_quiet["last"].dt.strftime("%d %b"))[
                             ["Com_Name", "last", "days"]],
                         hide_index=True, width="stretch",
@@ -4785,7 +4915,7 @@ if page == "Garden News":
             ]
             if hidden_news_insights:
                 with st.expander(f"{len(hidden_news_insights)} more headlines"):
-                    st.dataframe(
+                    show_table(
                         pd.DataFrame(
                             [{"Headline": i["headline"], "Detail": i["detail"]} for i in hidden_news_insights]
                         ),
@@ -5030,7 +5160,7 @@ elif page == "Trends":
             table["First seen"] = table["First seen"].dt.strftime("%d %b %Y")
             if not multi_year:
                 table = table.drop(columns="New to the garden")
-            st.dataframe(table, hide_index=True, width="stretch")
+            show_table(table, hide_index=True, width="stretch")
 
     else:
         ctrl1, ctrl2 = st.columns([1, 1])
@@ -5295,7 +5425,7 @@ elif page == "Daily Rhythms":
             else:
                 night_tbl["Share"] = night_tbl["Night"] / night_tbl["Total"]
                 night_tbl = night_tbl.sort_values(["Share", "Night"], ascending=False).reset_index()
-                st.dataframe(
+                show_table(
                     night_tbl[["Com_Name", "Status", "Diet", "Conservation", "Night", "Total", "Share"]],
                     hide_index=True, width="stretch",
                     height=min(38 * len(night_tbl) + 40, 420),
@@ -5731,7 +5861,7 @@ elif page == "Data Quality":
                             if n and b < len(band_totals):
                                 weighted += band_totals[b] * yes / n
                                 weight_sum += band_totals[b]
-                        st.dataframe(
+                        show_table(
                             pd.DataFrame(rows), hide_index=True, width="stretch",
                             column_config={"Correct": st.column_config.ProgressColumn(
                                 "Correct", format="percent", min_value=0, max_value=1)},
@@ -5781,7 +5911,7 @@ elif page == "Data Quality":
             } for c, r in sorted(judged.items(), key=lambda kv: (kv[1]["status"], kv[0]))])
             pct = lambda label, helptext: st.column_config.ProgressColumn(
                 label, format="percent", min_value=0, max_value=1, help=helptext)
-            st.dataframe(
+            show_table(
                 table, hide_index=True, width="stretch",
                 column_config={
                     "Correct, all detections": pct("Correct, all detections",
@@ -5811,7 +5941,7 @@ elif page == "Data Quality":
         pending = {c: r for c, r in CALIB_RESULTS.items() if r["status"] == "pending"}
         if pending:
             with st.expander(f"Progress towards the minimum ({len(pending)} species)"):
-                st.dataframe(pd.DataFrame([{
+                show_table(pd.DataFrame([{
                     "Species": c, "Answered": r["answered"],
                     "Needed": max(CALIB_MIN_ANSWERED - r["answered"], 0),
                     "Bands covered": f"{r['bands']} of 6",
@@ -5833,7 +5963,7 @@ elif page == "Data Quality":
         if mf.empty:
             st.info("No notes yet. Answer 'No' with 'If it isn't, what was it?' filled in to start the record.")
         else:
-            st.dataframe(
+            show_table(
                 mf.groupby(["Com_Name", "instead"]).size().reset_index(name="Clips")
                 .sort_values("Clips", ascending=False)
                 .rename(columns={"Com_Name": "BirdNET said", "instead": "You said it was"}),
@@ -5888,7 +6018,7 @@ elif page == "Data Quality":
             gaps = up[up["status"] != "Recording"]
             if len(gaps):
                 with st.expander(f"Days to check ({len(gaps)})"):
-                    st.dataframe(gaps.assign(Date=gaps["date"].dt.strftime("%a %d %b %Y"))[
+                    show_table(gaps.assign(Date=gaps["date"].dt.strftime("%a %d %b %Y"))[
                                      ["Date", "n", "status"]].rename(columns={"n": "Detections", "status": "Status"}),
                                  hide_index=True, width="stretch")
         st.divider()
@@ -5911,7 +6041,7 @@ elif page == "Data Quality":
                   f"{len(set(oo['Com_Name']) - set(filtered['Com_Name'])) if hide_one_offs else '—'}",
                   help="Species in this period whose every day had just one detection, so the filter hides them completely.")
         if len(oo):
-            st.dataframe(
+            show_table(
                 oo[["Date", "Time", "Com_Name", "Confidence"]].rename(columns={"Com_Name": "Species"}),
                 hide_index=True, width="stretch", height=min(38 * len(oo) + 40, 300),
                 column_config={"Confidence": st.column_config.NumberColumn(format="%.2f")},
@@ -5992,7 +6122,7 @@ elif page == "Data Quality":
                     .sort_values("Detections", ascending=False).reset_index())
             todo["First"] = todo["First"].dt.strftime("%d %b %Y")
             todo["Last"] = todo["Last"].dt.strftime("%d %b %Y")
-            st.dataframe(todo.rename(columns={"Com_Name": "Species", "Sci_Name": "Latin name",
+            show_table(todo.rename(columns={"Com_Name": "Species", "Sci_Name": "Latin name",
                                               "First": "First heard", "Last": "Last heard"}),
                          hide_index=True, width="stretch")
         else:
@@ -6035,6 +6165,18 @@ elif page in ("Species", "Community"):
         bird_of_day = species_labels[
             int(hashlib.md5(str(datetime.date.today()).encode()).hexdigest(), 16) % len(species_labels)
         ]
+        _open = st.session_state.pop("_open_species", None)
+        if _open:
+            _match = [lbl for lbl, com in zip(species_labels, species_pairs["Com_Name"]) if com == _open]
+            if _match:
+                st.session_state["se_species"] = _match[0]
+            else:
+                st.info(f"{_open} wasn't recorded in the period and filters chosen, so its profile can't be shown.")
+            # Arriving from a table further down another page keeps that scroll position, so
+            # bring the profile into view from the top.
+            import streamlit.components.v1 as components
+            components.html("<script>const m = window.parent.document.querySelector('[data-testid=\"stMain\"]');"
+                            "if (m) m.scrollTo({top: 0});</script>", height=0)
         if st.session_state.get("se_species") not in species_labels:
             st.session_state["se_species"] = bird_of_day
 
@@ -6102,7 +6244,8 @@ elif page in ("Species", "Community"):
             first_ts, last_ts = sp_df["timestamp"].min(), sp_df["timestamp"].max()
             f3.metric("First seen", f"{first_ts.day} {first_ts:%b}", help=f"{first_ts:%A %d %B %Y, %H:%M}")
             f4.metric("Last seen", f"{last_ts.day} {last_ts:%b}", help=f"{last_ts:%A %d %B %Y, %H:%M}")
-            f5.metric("Longest streak", f"{longest_streak(sp_df['date'])} days",
+            _streak = longest_streak(sp_df['date'])
+            f5.metric("Longest streak", f"{_streak} day{'s' if _streak != 1 else ''}",
                       help="Most consecutive days it was recorded.")
 
             # ── Garden recording beside the reference, as on the Calibrate tab ──
@@ -6224,7 +6367,8 @@ elif page in ("Species", "Community"):
                     f'border-radius:8px;font-size:0.75rem;font-weight:600;vertical-align:middle">'
                     f'{html.escape(cons_text)}</span></div>'
                     f'<div style="color:#5E6B6A !important;font-size:0.9rem;margin-top:2px">'
-                    f'{int(bod_stats["Detections"]):,} detections on {int(bod_stats["Days"]):,} days · '
+                    f'{int(bod_stats["Detections"]):,} detection{"s" if int(bod_stats["Detections"]) != 1 else ""} on '
+                    f'{int(bod_stats["Days"]):,} day{"s" if int(bod_stats["Days"]) != 1 else ""} · '
                     f'last heard {last_seen.day} {last_seen:%b %Y}</div>'
                     + (f'<div style="font-size:0.9rem;margin-top:6px">{html.escape(first_sentence)}</div>'
                        if first_sentence else ""),
@@ -6259,15 +6403,8 @@ elif page in ("Species", "Community"):
             if shown.empty:
                 st.info("No species match those filters.")
             else:
-                st.caption("Click a column heading to sort (e.g. Detections, to find the rarest), "
-                           "or click a row to open that species' profile.")
-                shown_labels = (shown["Com_Name"] + "  (" + shown["Sci_Name"] + ")").tolist()
-
-                def open_species_profile():
-                    rows = st.session_state["all_species_table"].selection.rows
-                    if rows:
-                        st.session_state["se_species"] = shown_labels[rows[0]]
-                        st.session_state["pagetabs_species"] = "One species"
+                st.caption("Click a species to open its profile, or a column heading to sort "
+                           "(e.g. Detections, to find the rarest).")
 
                 table = shown[["Com_Name", "Conservation", "Status", "Diet", "Habitat", "Detections", "Days",
                                "First", "Last", "Streak", "Confidence", "Accuracy"]].rename(
@@ -6287,13 +6424,11 @@ elif page in ("Species", "Community"):
                 styled = styled.map(lambda v: "color: #b23c2f" if str(v).startswith("⚠") else "",
                                     subset=["Accuracy"])
 
-                st.dataframe(
+                show_table(
                     styled,
                     hide_index=True,
                     width="stretch",
                     height=min(38 * len(table) + 40, 560),
-                    on_select=open_species_profile,
-                    selection_mode="single-row",
                     key="all_species_table",
                     column_config={
                         "Species": st.column_config.TextColumn("Species", pinned=True),
@@ -6408,7 +6543,7 @@ elif page in ("Species", "Community"):
                     tbl = per_sp.iloc[::-1].reset_index().rename(columns={"Com_Name": "Species"})
                     tbl["First heard"] = tbl["first"].dt.strftime("%d %b %Y") + np.where(tbl["before"], " (or earlier)", "")
                     tbl["Last heard"] = tbl["last"].dt.strftime("%d %b %Y") + np.where(tbl["after"], " (still here)", "")
-                    st.dataframe(tbl[["Species", "First heard", "Last heard", "days"]].rename(
+                    show_table(tbl[["Species", "First heard", "Last heard", "days"]].rename(
                         columns={"days": "Days heard"}), hide_index=True, width="stretch")
 
         elif sp_view == "Make-up & diversity":
@@ -6841,7 +6976,7 @@ elif page in ("Species", "Community"):
                     tbl["First heard"] = tbl["first"].dt.strftime("%d %b %Y") + np.where(
                         tbl["first"] <= rec_start + pd.Timedelta(days=2), " (or earlier)", "")
                     tbl["Last heard"] = tbl["last"].dt.strftime("%d %b %Y")
-                    st.dataframe(tbl[["Species", "First heard", "Last heard", "days"]].rename(
+                    show_table(tbl[["Species", "First heard", "Last heard", "days"]].rename(
                         columns={"days": "Days heard"}), hide_index=True, width="stretch")
 
             # ── Aerial insect-eaters ──
@@ -6894,7 +7029,7 @@ elif page in ("Species", "Community"):
                             tbl = pd.DataFrame(rows).pivot(index="Species", columns="Weather", values="Change")
                             ev = pd.DataFrame(rows).pivot(index="Species", columns="Weather", values="Evidence")
                             tbl = tbl.where(ev.ne("No clear difference"), tbl + " ·")
-                            st.dataframe(tbl.reset_index(), hide_index=True, width="stretch")
+                            show_table(tbl.reset_index(), hide_index=True, width="stretch")
                             st.caption("Activity compared with the opposite third of days (or dry days) in the same "
                                        "month, with 95% ranges. Entries marked · show no clear difference. Compare "
                                        "with 'All birds': wind and rain also make every bird harder to hear. Method: "
@@ -7036,7 +7171,7 @@ elif page == "Nearby Sightings":
                 display_df.columns = ["Species", "Scientific name", "Date", "Location", "Seen in garden", "iNat link"]
                 display_df = display_df.sort_values("Date", ascending=False).reset_index(drop=True)
 
-                st.dataframe(
+                show_table(
                     display_df,
                     column_config={
                         "iNat link": st.column_config.LinkColumn("iNat link", display_text="View"),
