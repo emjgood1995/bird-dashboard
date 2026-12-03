@@ -24,16 +24,15 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "reference_data" / "raw"
 OUT = ROOT / "reference_data" / "species_validation.csv"
-TRAITS = ROOT / "species_traits.json"   # used by the dashboard: habitat group and lifestyle
+TRAITS = ROOT / "species_traits.json"   # used by the dashboard: habitat group, lifestyle and AVONET diet
 
-# AVONET trophic niche -> the dashboard's diet categories.
+# AVONET trophic niche -> the dashboard's diet categories. The dashboard uses AVONET's own
+# niche names, with terrestrial and aquatic herbivores combined.
 NICHE_TO_DIET = {
-    "Invertivore": "Insectivore", "Granivore": "Granivore", "Frugivore": "Frugivore",
-    "Omnivore": "Omnivore", "Vertivore": "Carnivore", "Scavenger": "Carnivore",
+    "Invertivore": "Invertivore", "Granivore": "Granivore", "Frugivore": "Frugivore",
+    "Omnivore": "Omnivore", "Vertivore": "Vertivore", "Scavenger": "Scavenger",
+    "Aquatic predator": "Aquatic predator", "Nectarivore": "Nectarivore",
     "Herbivore terrestrial": "Herbivore", "Herbivore aquatic": "Herbivore",
-    # Not mapped, left for review: "Aquatic predator" covers fish-eaters (Cormorant) and
-    # waders that mostly eat aquatic invertebrates (Dunlin, Redshank) alike, so it can't
-    # be turned into Piscivore or Insectivore automatically. "Nectarivore" has no category.
 }
 MIGRATION = {1: "sedentary", 2: "partially migratory", 3: "migratory"}
 
@@ -188,6 +187,11 @@ def main():
             entry["habitat"] = "No single habitat" if hab == "not assessed" else hab.capitalize()
         if r["AVONET lifestyle"]:
             entry["lifestyle"] = r["AVONET lifestyle"]
+        # AVONET trophic niche, in the dashboard's diet categories (terrestrial and aquatic
+        # herbivores combined): the app falls back to it for species not in species_diet.json.
+        niche = str(r["AVONET trophic niche"] or "")
+        if niche and niche.lower() != "nan":
+            entry["diet"] = "Herbivore" if niche.startswith("Herbivore") else niche
         if entry:
             traits[r["Latin name"]] = entry
     TRAITS.write_text(json.dumps(dict(sorted(traits.items())), indent=1, sort_keys=True))

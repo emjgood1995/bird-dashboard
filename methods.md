@@ -171,13 +171,15 @@ Garden and reference spectrograms always share the same time and frequency scale
 - *Scavenger*.
 - *Omnivore*: no single source reaches 60%.
 
-AVONET was adopted wholesale, rather than mixed with judgements, so the categories are consistent and citable. Names are matched on the eBird taxonomy, as BirdNET uses.
+AVONET was adopted wholesale, rather than mixed with judgements, so the categories are consistent and citable. Names are matched on the eBird taxonomy, as BirdNET uses. A species heard for the first time takes its AVONET diet automatically.
 
 **UK status** (Resident, Summer visitor, Winter visitor, Passage migrant, Scarce visitor, Rare vagrant, Introduced) comes from this project's lookup table, checked against official lists:
 - the **BOU British List** (British Ornithologists' Union, 2026), for whether a species is on the List and whether it is introduced (Category C);
 - the BOU list's marking of **British Birds Rarities Committee** species, for *Rare vagrant*.
 
-No published dataset gives UK seasonal status directly. Residency was reviewed by hand, prompted by AVONET's migration field, which describes each species' whole world range.
+No published dataset gives UK seasonal status directly. Residency was reviewed by hand, prompted by AVONET's migration field, which describes each species' whole world range. The table covers every species on the British List. A species BirdNET names that isn't in it is shown as *Review Recording*; this is almost always a misidentification of a bird that doesn't occur in Britain.
+
+The dashboard can't edit these labels. Diet, status and conservation status come only from the sources above, so every label can be traced to a published list.
 
 **Conservation status** is the species' listing in **Birds of Conservation Concern 5** (Stanbury et al. 2021), the UK's joint review by the BTO, RSPB, JNCC and others. Each species that breeds or winters here is scored on its historical decline, recent population and range trends, population size, localisation, international importance, and global and European threat status:
 - **Red:** highest concern. Mostly species whose UK numbers or range have roughly halved in recent decades; also severe historical declines that haven't recovered, and globally threatened species.

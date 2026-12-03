@@ -2,7 +2,6 @@ import json
 import math
 import random
 import sqlite3
-import base64
 import datetime
 import hashlib
 import html
@@ -15,7 +14,6 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import requests
 import numpy as np
-import openpyxl
 from zoneinfo import ZoneInfo
 import pyarrow as pa
 
@@ -1278,7 +1276,14 @@ def load_species_catalog(
             diet_map = json.load(diet_file)
     except (FileNotFoundError, json.JSONDecodeError):
         diet_map = {}
-    catalog["Diet"] = catalog["Sci_Name"].map(diet_map).fillna("Unclassified")
+    # species_diet.json first; otherwise AVONET's diet from species_traits.json, so a species
+    # heard for the first time gets its published diet without anyone editing anything.
+    try:
+        avonet_diet = {k: v["diet"] for k, v in json.loads(TRAITS_PATH.read_text()).items() if "diet" in v}
+    except (OSError, ValueError):
+        avonet_diet = {}
+    catalog["Diet"] = (catalog["Sci_Name"].map(diet_map)
+                       .fillna(catalog["Sci_Name"].map(avonet_diet)).fillna("Unclassified"))
     try:
         with open(conservation_path) as cons_file:
             cons_map = json.load(cons_file)
@@ -2011,96 +2016,6 @@ def load_diet_map():
         return {}
 
 
-# ---- Saving species edits ----
-GITHUB_REPO = "emjgood1995/bird-dashboard"
-SPECIES_STATUSES = [
-    "Resident", "Summer visitor", "Winter visitor",
-    "Passage migrant", "Scarce visitor", "Rare vagrant",
-    "Introduced species", "Reintroduced", "Extinct", "Other",
-]
-# AVONET trophic niches (Herbivore terrestrial/aquatic combined).
-DIET_CATEGORIES = ["Invertivore", "Omnivore", "Aquatic predator", "Granivore", "Vertivore",
-                   "Herbivore", "Frugivore", "Nectarivore", "Scavenger"]
-
-
-def github_token():
-    try:
-        return st.secrets["GITHUB_TOKEN"] or None
-    except Exception:
-        return None
-
-
-def push_file_to_github(local_path, message):
-    """Commit the current local copy of a repo file to GitHub.
-
-    Edits made on Streamlit Cloud only touch the server's temporary copy of
-    the repo, which is reset on every restart, so they must be committed to
-    GitHub to persist. Returns None on success, or an error message.
-    """
-    token = github_token()
-    if not token:
-        return "No GITHUB_TOKEN secret configured"
-    repo_path = pathlib.Path(local_path).name
-    api_url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{repo_path}"
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
-    try:
-        get_resp = requests.get(api_url, headers=headers, timeout=15)
-        if get_resp.status_code not in (200, 404):
-            return f"GitHub GET failed ({get_resp.status_code}): {get_resp.text[:200]}"
-        payload = {
-            "message": message,
-            "content": base64.b64encode(pathlib.Path(local_path).read_bytes()).decode(),
-        }
-        if get_resp.status_code == 200:
-            payload["sha"] = get_resp.json()["sha"]
-        put_resp = requests.put(api_url, headers=headers, json=payload, timeout=30)
-    except requests.RequestException as exc:
-        return f"Couldn't reach GitHub: {exc}"
-    if put_resp.status_code not in (200, 201):
-        return f"GitHub PUT failed ({put_resp.status_code}): {put_resp.text[:200]}"
-    return None
-
-
-def save_species_status(sci_name, com_name, status):
-    """Set a species' UK status in the Excel sheet and commit it. Returns error or None."""
-    wb = openpyxl.load_workbook(STATUS_PATH)
-    ws = wb.active
-    existing_row = next((row for row in ws.iter_rows(min_row=2) if row[1].value == sci_name), None)
-    if existing_row is not None:
-        existing_row[0].value = com_name
-        existing_row[2].value = status
-    else:
-        ws.append([com_name, sci_name, status])
-    wb.save(STATUS_PATH)
-    action = "Update" if existing_row is not None else "Add"
-    return push_file_to_github(STATUS_PATH, f"{action} species status: {sci_name} -> {status}")
-
-
-def save_species_diet(sci_name, diet):
-    """Set a species' diet in species_diet.json and commit it. Returns error or None."""
-    diet_data = load_diet_map()
-    diet_data[sci_name] = diet
-    with open(DIET_PATH, "w") as f:
-        json.dump(diet_data, f, indent=2, sort_keys=True)
-        f.write("\n")
-    return push_file_to_github(DIET_PATH, f"Set species diet: {sci_name} -> {diet}")
-
-
-def report_save_result(error, saved_text):
-    """Clear caches and tell the user whether an edit was saved permanently."""
-    st.cache_data.clear()
-    st.cache_resource.clear()
-    if error is None:
-        st.session_state["save_notice"] = ("success", f"{saved_text} Saved to GitHub.")
-    else:
-        st.session_state["save_notice"] = (
-            "warning",
-            f"{saved_text} This change is only temporary and will be lost when "
-            f"the app restarts, because it couldn't be saved to GitHub ({error}).",
-        )
-    st.rerun()
-
-
 def page_tabs(name, views):
     """Full-width tab bar for switching between a page's views.
 
@@ -2116,11 +2031,6 @@ def page_tabs(name, views):
     )
 
 
-def show_save_notice():
-    notice = st.session_state.pop("save_notice", None)
-    if notice:
-        kind, text = notice
-        (st.success if kind == "success" else st.warning)(text)
 
 
 db_signature = database_cache_signature(DB_PATH)
@@ -3934,7 +3844,6 @@ st.markdown(
     '<div class="brand-tag">Detections across time, seasons and community composition</div></div></div>',
     unsafe_allow_html=True,
 )
-show_save_notice()
 
 # ---- Sidebar filters ----
 st.sidebar.header("Explore")
@@ -5657,17 +5566,14 @@ elif page == "Data Quality":
     summary_row([
         ("Average confidence", f"{filtered['Confidence'].mean():.2f}" if len(filtered) else "—",
          "Average BirdNET confidence of the detections shown (current filters)."),
-        ("Species without a UK status", f"{review_df['Sci_Name'].nunique():,}" if len(review_df) else "0",
-         "Species missing from the status list. Give them a status under Edit species."),
-        ("Species without a diet",
-         f"{int((species_catalog['Diet'] == 'Unclassified').sum()):,}",
-         "Species not yet given a diet category. Classify them under Edit species."),
+        ("Species not on the British List", f"{review_df['Sci_Name'].nunique():,}" if len(review_df) else "0",
+         "Species BirdNET named that aren't in the UK status table, which covers the whole British List. "
+         "Almost always misidentifications of birds that don't occur here. Listed under Checks."),
     ])
     dq_view = page_tabs("dataquality", {
         "Calibrate": (":material/hearing:", "Measure each species' accuracy by listening to a random sample"),
         "Accuracy": (":material/verified:", "Measured accuracy and rules per species"),
         "Checks": (":material/fact_check:", "Recorder uptime, one-off detections and confidence"),
-        "Edit species": (":material/edit:", "Set UK status and diet for species"),
         "Methods": (":material/menu_book:", "How every figure is worked out, with sources"),
     })
 
@@ -6072,6 +5978,26 @@ elif page == "Data Quality":
             fig.update_layout(showlegend=False, height=max(400, len(species_order) * 28))
             st.plotly_chart(style_fig(fig), width="stretch")
 
+        st.divider()
+
+        # ── Species not on the British List ──
+        st.subheader("Species not on the British List")
+        st.caption("Species BirdNET named that aren't in the UK status table, which covers every species on the "
+                   "British List (BOU). They are almost always misidentifications of birds that don't occur here. "
+                   "Their detections still count everywhere, shown as 'Review Recording'; the Calibrate tab is the "
+                   "way to check them.")
+        if len(review_df):
+            todo = (review_df.dropna(subset=["timestamp"]).groupby(["Com_Name", "Sci_Name"])
+                    .agg(Detections=("timestamp", "size"), First=("timestamp", "min"), Last=("timestamp", "max"))
+                    .sort_values("Detections", ascending=False).reset_index())
+            todo["First"] = todo["First"].dt.strftime("%d %b %Y")
+            todo["Last"] = todo["Last"].dt.strftime("%d %b %Y")
+            st.dataframe(todo.rename(columns={"Com_Name": "Species", "Sci_Name": "Latin name",
+                                              "First": "First heard", "Last": "Last heard"}),
+                         hide_index=True, width="stretch")
+        else:
+            st.success("Every species recorded in this period is on the British List.")
+
     elif dq_view == "Methods":
         try:
             methods_text = METHODS_PATH.read_text(encoding="utf-8")
@@ -6084,87 +6010,6 @@ elif page == "Data Quality":
                 min_bands=CALIB_MIN_BANDS, min_support=CALIB_MIN_SUPPORT,
             ))
 
-    else:
-        # ── Give new species a UK status ──
-        st.subheader("Give new species a UK status")
-        st.caption("Species BirdNET has recorded that aren't in the UK status list yet. Status is used to group "
-                   "and colour species on the charts; it never hides a detection on its own.")
-        if len(review_df):
-            todo = (review_df.dropna(subset=["timestamp"]).groupby(["Com_Name", "Sci_Name"])
-                    .agg(Detections=("timestamp", "size"), First=("timestamp", "min"), Last=("timestamp", "max"))
-                    .sort_values("Detections", ascending=False).reset_index())
-            todo["First"] = todo["First"].dt.strftime("%d %b %Y")
-            todo["Last"] = todo["Last"].dt.strftime("%d %b %Y")
-            st.dataframe(todo.rename(columns={"Com_Name": "Species", "Sci_Name": "Latin name",
-                                              "First": "First heard", "Last": "Last heard"}),
-                         hide_index=True, width="stretch")
-
-        has_token = github_token() is not None
-
-        if not has_token:
-            st.info(
-                "To set species statuses from here, configure a `GITHUB_TOKEN` secret "
-                "with Contents write permission on the repo."
-            )
-        elif len(review_df) == 0:
-            st.success("No species currently need review!")
-        else:
-            review_species = (
-                review_df[["Sci_Name", "Com_Name"]]
-                .drop_duplicates()
-                .sort_values("Sci_Name")
-            )
-            display_labels = (
-                review_species["Sci_Name"] + "  (" + review_species["Com_Name"] + ")"
-            ).tolist()
-
-            chosen = st.selectbox("Species to validate", display_labels, key="validate_species")
-            if available_clip_keys():
-                v_com = review_species.iloc[display_labels.index(chosen)]["Com_Name"]
-                v_clips = find_clips(v_com)
-                if v_clips.empty:
-                    st.caption("No recordings of this species are stored, so it can't be listened to here.")
-                else:
-                    st.caption("Listen before deciding: does this sound like the species BirdNET named?")
-                    show_clips(pick_clips(v_clips))
-            with st.form("validate_review_species"):
-                new_status = st.selectbox("Assign status", SPECIES_STATUSES)
-                submitted = st.form_submit_button("Save & push to GitHub")
-
-            if submitted:
-                idx = display_labels.index(chosen)
-                sci_name = review_species.iloc[idx]["Sci_Name"]
-                com_name = review_species.iloc[idx]["Com_Name"]
-                error = save_species_status(sci_name, com_name, new_status)
-                report_save_result(error, f"Set **{sci_name}** to *{new_status}*.")
-
-        # ── Classify Unclassified Species ──
-        st.divider()
-        st.subheader("Classify Unclassified Species")
-        st.caption("Species not yet assigned a diet category.")
-
-        unclassified = (
-            species_catalog[species_catalog["Diet"] == "Unclassified"][["Sci_Name", "Com_Name"]]
-            .drop_duplicates()
-            .sort_values("Sci_Name")
-        )
-
-        if len(unclassified) == 0:
-            st.success("All species have been classified!")
-        else:
-            st.warning(f"{len(unclassified)} species need diet classification.")
-            labels = (unclassified["Sci_Name"] + "  (" + unclassified["Com_Name"] + ")").tolist()
-
-            with st.form("classify_diet"):
-                chosen = st.selectbox("Species", labels)
-                diet = st.selectbox("Diet category", DIET_CATEGORIES)
-                submitted = st.form_submit_button("Save classification")
-
-            if submitted:
-                idx = labels.index(chosen)
-                sci_name = unclassified.iloc[idx]["Sci_Name"]
-                error = save_species_diet(sci_name, diet)
-                report_save_result(error, f"Classified **{sci_name}** as *{diet}*.")
 
 # ── Species ─────────────────────────────────────────────────────────────────
 elif page in ("Species", "Community"):
@@ -6318,39 +6163,6 @@ elif page in ("Species", "Community"):
                                   hovertemplate="Week of %{x|%d %b %Y} — %{y}<extra></extra>")
                 fig.update_layout(height=300, bargap=0.1)
                 st.plotly_chart(style_fig(fig), width="stretch")
-
-            if github_token() is not None:
-                with st.expander("Edit status or diet"):
-                    with st.form("se_update_status"):
-                        e1, e2 = st.columns(2)
-                        # Keep a status that's no longer offered (e.g. an old "False Positive")
-                        # selectable, so saving a diet change can't silently reset it.
-                        status_options = SPECIES_STATUSES + (
-                            [se_status] if se_status not in SPECIES_STATUSES and se_status != "Unknown" else [])
-                        se_new_status = e1.selectbox(
-                            "UK status", status_options,
-                            index=status_options.index(se_status) if se_status in status_options else 0,
-                        )
-                        se_new_diet = e2.selectbox(
-                            "Diet", DIET_CATEGORIES,
-                            index=DIET_CATEGORIES.index(se_diet) if se_diet in DIET_CATEGORIES else 0,
-                        )
-                        se_submitted = st.form_submit_button("Save & push to GitHub")
-                    if se_submitted:
-                        status_changed = se_new_status != se_status
-                        diet_changed = se_new_diet != se_diet
-                        if not (status_changed or diet_changed):
-                            st.info("Nothing changed.")
-                        else:
-                            errors, parts = [], []
-                            if status_changed:
-                                errors.append(save_species_status(se_sci, se_com, se_new_status))
-                                parts.append(f"status *{se_new_status}*")
-                            if diet_changed:
-                                errors.append(save_species_diet(se_sci, se_new_diet))
-                                parts.append(f"diet *{se_new_diet}*")
-                            report_save_result(next((e for e in errors if e), None),
-                                               f"Set **{se_sci}** to {' and '.join(parts)}.")
 
         elif sp_view == "All species":
             summary = (

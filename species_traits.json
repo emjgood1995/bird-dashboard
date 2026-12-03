@@ -1,1073 +1,1386 @@
 {
  "Acanthis cabaret": {
+  "diet": "Granivore",
   "lifestyle": "Generalist"
  },
  "Acanthis flammea": {
+  "diet": "Granivore",
   "habitat": "Woodland",
   "lifestyle": "Generalist"
  },
  "Acanthis hornemanni": {
+  "diet": "Granivore",
   "lifestyle": "Generalist"
  },
  "Accipiter gentilis": {
+  "diet": "Vertivore",
   "habitat": "Woodland",
   "lifestyle": "Generalist"
  },
  "Accipiter nisus": {
+  "diet": "Vertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Acrocephalus agricola": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Acrocephalus arundinaceus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Acrocephalus dumetorum": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Acrocephalus paludicola": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Acrocephalus palustris": {
+  "diet": "Invertivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Insessorial"
  },
  "Acrocephalus schoenobaenus": {
+  "diet": "Invertivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Insessorial"
  },
  "Acrocephalus scirpaceus": {
+  "diet": "Invertivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Insessorial"
  },
  "Actitis hypoleucos": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Actitis macularius": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Aegithalos caudatus": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Aegolius funereus": {
+  "diet": "Vertivore",
   "lifestyle": "Insessorial"
  },
  "Agelaius phoeniceus": {
+  "diet": "Granivore",
   "lifestyle": "Generalist"
  },
  "Aix galericulata": {
+  "diet": "Herbivore",
   "lifestyle": "Generalist"
  },
  "Alauda arvensis": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Alauda leucoptera": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Alca torda": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aquatic"
  },
  "Alcedo atthis": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Insessorial"
  },
  "Alectoris rufa": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Alle alle": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aquatic"
  },
  "Alopochen aegyptiaca": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Amazona oratrix": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Anarhynchus alexandrinus": {
   "habitat": "No single habitat"
  },
  "Anas acuta": {
+  "diet": "Herbivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Anas carolinensis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Anas crecca": {
+  "diet": "Herbivore",
   "habitat": "Upland",
   "lifestyle": "Aquatic"
  },
  "Anas platyrhynchos": {
+  "diet": "Herbivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Anas rubripes": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Anser albifrons": {
+  "diet": "Herbivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Anser anser": {
+  "diet": "Herbivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Anser brachyrhynchus": {
+  "diet": "Herbivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Anser caerulescens": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Anser erythropus": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Anser fabalis": {
+  "diet": "Herbivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Anser rossii": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Anser serrirostris": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Anthus campestris": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Anthus cervinus": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Anthus godlewskii": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Anthus gustavi": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Anthus hodgsoni": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Anthus petrosus": {
+  "diet": "Invertivore",
   "habitat": "Coastal",
   "lifestyle": "Terrestrial"
  },
  "Anthus pratensis": {
+  "diet": "Invertivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Anthus richardi": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Anthus rubescens": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Anthus spinoletta": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Anthus trivialis": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Terrestrial"
  },
  "Antigone canadensis": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Apus affinis": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Apus apus": {
+  "diet": "Invertivore",
   "habitat": "Urban",
   "lifestyle": "Aerial"
  },
  "Apus caffer": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Apus melba": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Apus pacificus": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Apus pallidus": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Aquila chrysaetos": {
+  "diet": "Vertivore",
   "habitat": "Upland",
   "lifestyle": "Aerial"
  },
  "Ardea alba": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Ardea cinerea": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Ardea herodias": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Ardea purpurea": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Ardenna gravis": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aerial"
  },
  "Ardenna grisea": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Ardeola bacchus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Ardeola ralloides": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Arenaria interpres": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Arundinax aedon": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Asio flammeus": {
+  "diet": "Vertivore",
   "habitat": "Upland",
   "lifestyle": "Aerial"
  },
  "Asio otus": {
+  "diet": "Vertivore",
   "habitat": "Woodland",
   "lifestyle": "Aerial"
  },
  "Athene noctua": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Aythya affinis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Aythya americana": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Aythya collaris": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Aythya ferina": {
+  "diet": "Herbivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Aythya fuligula": {
+  "diet": "Herbivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Aythya marila": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aquatic"
  },
  "Aythya nyroca": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Aythya valisineria": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Bartramia longicauda": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Bombycilla cedrorum": {
+  "diet": "Frugivore",
   "lifestyle": "Insessorial"
  },
  "Bombycilla garrulus": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Insessorial"
  },
  "Botaurus lentiginosus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Botaurus stellaris": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Brachyramphus perdix": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Branta bernicla": {
+  "diet": "Herbivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Branta canadensis": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Branta hutchinsii": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Branta leucopsis": {
+  "diet": "Herbivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Branta ruficollis": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Bubo bubo": {
+  "diet": "Vertivore",
   "lifestyle": "Insessorial"
  },
  "Bubo scandiacus": {
+  "diet": "Vertivore",
   "habitat": "No single habitat",
   "lifestyle": "Insessorial"
  },
  "Bubulcus ibis": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Bucanetes githagineus": {
+  "diet": "Granivore",
   "lifestyle": "Terrestrial"
  },
  "Bucephala albeola": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Bucephala clangula": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Bucephala islandica": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Burhinus oedicnemus": {
+  "diet": "Invertivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Buteo buteo": {
+  "diet": "Vertivore",
   "habitat": "Upland",
   "lifestyle": "Insessorial"
  },
  "Buteo lagopus": {
+  "diet": "Vertivore",
   "lifestyle": "Insessorial"
  },
  "Butorides virescens": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calandrella brachydactyla": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Calcarius lapponicus": {
+  "diet": "Granivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Calidris acuminata": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris alba": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Calidris alpina": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Calidris bairdii": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris canutus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Calidris falcinellus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris ferruginea": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Calidris fuscicollis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris himantopus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris maritima": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Calidris mauri": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris melanotos": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris minuta": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Calidris minutilla": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris pugnax": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Calidris pusilla": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris ruficollis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris subminuta": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calidris subruficollis": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Calidris temminckii": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Calidris tenuirostris": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Calliope calliope": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Calonectris borealis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Calonectris diomedea": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Caprimulgus aegyptius": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Caprimulgus europaeus": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Aerial"
  },
  "Caprimulgus ruficollis": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Cardellina canadensis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Cardellina pusilla": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Carduelis carduelis": {
+  "diet": "Granivore",
   "habitat": "Farmland",
   "lifestyle": "Insessorial"
  },
  "Carduelis citrinella": {
+  "diet": "Granivore",
   "lifestyle": "Generalist"
  },
  "Carpodacus erythrinus": {
+  "diet": "Granivore",
   "lifestyle": "Insessorial"
  },
  "Catharus fuscescens": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Catharus guttatus": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Catharus minimus": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Catharus ustulatus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Cecropis daurica": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Cepphus grylle": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aquatic"
  },
  "Cercotrichas galactotes": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Certhia brachydactyla": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Insessorial"
  },
  "Certhia familiaris": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Cettia cetti": {
+  "diet": "Invertivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Generalist"
  },
  "Chaetura pelagica": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Charadrius dubius": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Charadrius hiaticula": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Terrestrial"
  },
  "Charadrius semipalmatus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Charadrius vociferus": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Chlamydotis macqueenii": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Chlidonias leucopterus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Chlidonias niger": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aerial"
  },
  "Chloris chloris": {
+  "diet": "Granivore",
   "habitat": "Farmland",
   "lifestyle": "Generalist"
  },
  "Chondestes grammacus": {
+  "diet": "Granivore",
   "lifestyle": "Generalist"
  },
  "Chordeiles minor": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Chroicocephalus genei": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Chroicocephalus philadelphia": {
+  "diet": "Omnivore",
   "lifestyle": "Aerial"
  },
  "Chroicocephalus ridibundus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Chrysolophus amherstiae": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Chrysolophus pictus": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Ciconia ciconia": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Ciconia nigra": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Cinclus cinclus": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Generalist"
  },
  "Circaetus gallicus": {
+  "diet": "Vertivore",
   "lifestyle": "Aerial"
  },
  "Circus aeruginosus": {
+  "diet": "Vertivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Aerial"
  },
  "Circus cyaneus": {
+  "diet": "Vertivore",
   "habitat": "Upland",
   "lifestyle": "Aerial"
  },
  "Circus hudsonius": {
+  "diet": "Vertivore",
   "lifestyle": "Aerial"
  },
  "Circus macrourus": {
+  "diet": "Vertivore",
   "lifestyle": "Aerial"
  },
  "Circus pygargus": {
+  "diet": "Vertivore",
   "habitat": "Farmland",
   "lifestyle": "Aerial"
  },
  "Cisticola juncidis": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Clamator glandarius": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Clanga clanga": {
+  "diet": "Vertivore",
   "lifestyle": "Generalist"
  },
  "Clangula hyemalis": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aquatic"
  },
  "Coccothraustes coccothraustes": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Coccyzus americanus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Coccyzus erythropthalmus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Coloeus monedula": {
   "habitat": "Farmland"
  },
  "Columba livia": {
+  "diet": "Granivore",
   "habitat": "Urban",
   "lifestyle": "Terrestrial"
  },
  "Columba oenas": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Columba palumbus": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Coracias garrulus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Corthylio calendula": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Corvus corax": {
+  "diet": "Omnivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Corvus cornix": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Corvus corone": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Corvus frugilegus": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Corvus monedula": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Coturnix coturnix": {
+  "diet": "Granivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Crex crex": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Cuculus canorus": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Insessorial"
  },
  "Curruca cantillans": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Curruca communis": {
+  "diet": "Invertivore",
   "habitat": "Farmland",
   "lifestyle": "Insessorial"
  },
  "Curruca conspicillata": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Curruca curruca": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Curruca iberiae": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Curruca melanocephala": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Curruca nana": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Curruca nisoria": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Curruca ruppeli": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Curruca sarda": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Curruca subalpina": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Curruca undata": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Insessorial"
  },
  "Cursorius cursor": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Cyanistes caeruleus": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Cygnus columbianus": {
+  "diet": "Herbivore",
   "habitat": "No single habitat",
   "lifestyle": "Aquatic"
  },
  "Cygnus cygnus": {
+  "diet": "Herbivore",
   "habitat": "No single habitat",
   "lifestyle": "Aquatic"
  },
  "Cygnus olor": {
+  "diet": "Herbivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Delichon urbicum": {
+  "diet": "Invertivore",
   "habitat": "Urban",
   "lifestyle": "Aerial"
  },
  "Dendrocopos major": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Dolichonyx oryzivorus": {
+  "diet": "Granivore",
   "lifestyle": "Generalist"
  },
  "Dryobates minor": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Dumetella carolinensis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Egretta garzetta": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Egretta thula": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Elanus caeruleus": {
+  "diet": "Vertivore",
   "lifestyle": "Aerial"
  },
  "Emberiza aureola": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Emberiza bruniceps": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Emberiza caesia": {
+  "diet": "Granivore",
   "lifestyle": "Terrestrial"
  },
  "Emberiza calandra": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Emberiza chrysophrys": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Emberiza cia": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Emberiza cirlus": {
+  "diet": "Granivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Emberiza citrinella": {
+  "diet": "Granivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Emberiza fucata": {
+  "diet": "Granivore",
   "lifestyle": "Terrestrial"
  },
  "Emberiza hortulana": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Emberiza leucocephalos": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Emberiza melanocephala": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Emberiza pallasi": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Emberiza pusilla": {
+  "diet": "Granivore",
   "lifestyle": "Generalist"
  },
  "Emberiza rustica": {
+  "diet": "Granivore",
   "lifestyle": "Generalist"
  },
  "Emberiza rutila": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Emberiza schoeniclus": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Emberiza spodocephala": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Empidonax alnorum": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Empidonax flaviventris": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Empidonax virescens": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Eremophila alpestris": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Erithacus rubecula": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Generalist"
  },
  "Eudromias morinellus": {
+  "diet": "Invertivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Falco amurensis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Falco columbarius": {
+  "diet": "Vertivore",
   "habitat": "Upland",
   "lifestyle": "Aerial"
  },
  "Falco eleonorae": {
+  "diet": "Omnivore",
   "lifestyle": "Aerial"
  },
  "Falco naumanni": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Falco peregrinus": {
+  "diet": "Vertivore",
   "habitat": "Upland",
   "lifestyle": "Aerial"
  },
  "Falco rusticolus": {
+  "diet": "Vertivore",
   "lifestyle": "Aerial"
  },
  "Falco sparverius": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Falco subbuteo": {
+  "diet": "Invertivore",
   "habitat": "Farmland",
   "lifestyle": "Aerial"
  },
  "Falco tinnunculus": {
+  "diet": "Vertivore",
   "habitat": "Farmland",
   "lifestyle": "Aerial"
  },
  "Falco vespertinus": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Ficedula albicilla": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Ficedula albicollis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Ficedula hypoleuca": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Ficedula parva": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Fratercula arctica": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aquatic"
  },
  "Fratercula cirrhata": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Fregata aquila": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Fregata magnificens": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Fringilla coelebs": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Generalist"
  },
  "Fringilla montifringilla": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Fulica americana": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Fulica atra": {
+  "diet": "Herbivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Generalist"
  },
  "Fulmarus glacialis": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aquatic"
  },
  "Galerida cristata": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Gallinago delicata": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Gallinago gallinago": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Gallinago media": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Gallinula chloropus": {
+  "diet": "Omnivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Garrulus glandarius": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Gavia adamsii": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Gavia arctica": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Aquatic"
  },
  "Gavia immer": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aquatic"
  },
  "Gavia pacifica": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Gavia stellata": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Aquatic"
  },
  "Gelochelidon nilotica": {
+  "diet": "Omnivore",
   "lifestyle": "Aerial"
  },
  "Geokichla sibirica": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Geothlypis trichas": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Glareola maldivarum": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Glareola nordmanni": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Glareola pratincola": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Grus grus": {
+  "diet": "Omnivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Gulosus aristotelis": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aquatic"
  },
  "Haematopus ostralegus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Haliaeetus albicilla": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Helopsaltes certhiola": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Hesperiphona vespertina": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Himantopus himantopus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Hippolais icterina": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Hippolais olivetorum": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Hippolais polyglotta": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Hirundapus caudacutus": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Hirundo rustica": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Aerial"
  },
  "Histrionicus histrionicus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Hydrobates castro": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Hydrobates leucorhous": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Hydrobates monorhis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Hydrobates pelagicus": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Hydrocoloeus minutus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Hydroprogne caspia": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Hylocichla mustelina": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Ichthyaetus audouinii": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Ichthyaetus ichthyaetus": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Ichthyaetus melanocephalus": {
+  "diet": "Omnivore",
   "habitat": "Coastal",
   "lifestyle": "Generalist"
  },
  "Icterus galbula": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Iduna caligata": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Iduna opaca": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Iduna pallida": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Iduna rama": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Irania gutturalis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Ixobrychus exilis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Ixobrychus minutus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Ixoreus naevius": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Jynx torquilla": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Lagopus muta": {
+  "diet": "Herbivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
@@ -1075,523 +1388,677 @@
   "habitat": "Upland"
  },
  "Lanius collurio": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Insessorial"
  },
  "Lanius cristatus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Lanius excubitor": {
+  "diet": "Vertivore",
   "lifestyle": "Insessorial"
  },
  "Lanius isabellinus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Lanius minor": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Lanius nubicus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Lanius phoenicuroides": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Lanius schach": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Lanius senator": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Larus argentatus": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Generalist"
  },
  "Larus cachinnans": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Larus canus": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Larus delawarensis": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Larus dominicanus": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Larus fuscus": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Generalist"
  },
  "Larus glaucescens": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Larus glaucoides": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Larus hyperboreus": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Larus marinus": {
+  "diet": "Omnivore",
   "habitat": "Coastal",
   "lifestyle": "Terrestrial"
  },
  "Larus michahellis": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Generalist"
  },
  "Larus schistisagus": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Larus smithsonianus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Larvivora sibilans": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Leiothlypis peregrina": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Leucophaeus atricilla": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Leucophaeus pipixcan": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Limnodromus griseus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Limnodromus scolopaceus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Limosa haemastica": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Limosa lapponica": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Limosa limosa": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Linaria cannabina": {
+  "diet": "Granivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Linaria flavirostris": {
+  "diet": "Granivore",
   "habitat": "Upland",
   "lifestyle": "Insessorial"
  },
  "Locustella fluviatilis": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Locustella lanceolata": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Locustella luscinioides": {
+  "diet": "Invertivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Generalist"
  },
  "Locustella naevia": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Lophodytes cucullatus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Lophophanes cristatus": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Loxia curvirostra": {
+  "diet": "Granivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Loxia leucoptera": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Loxia pytyopsittacus": {
+  "diet": "Granivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Loxia scotica": {
+  "diet": "Granivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Lullula arborea": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Luscinia luscinia": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Luscinia megarhynchos": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Generalist"
  },
  "Luscinia svecica": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Lymnocryptes minimus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Lyrurus tetrix": {
+  "diet": "Herbivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Mareca americana": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Mareca falcata": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Mareca penelope": {
+  "diet": "Omnivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Mareca strepera": {
+  "diet": "Herbivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Megaceryle alcyon": {
+  "diet": "Aquatic predator",
   "lifestyle": "Insessorial"
  },
  "Melanitta americana": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Melanitta deglandi": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Melanitta fusca": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aquatic"
  },
  "Melanitta nigra": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Aquatic"
  },
  "Melanitta perspicillata": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Melanitta stejnegeri": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Melanocorypha bimaculata": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Melanocorypha calandra": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Melanocorypha yeltoniensis": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Melospiza melodia": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Mergellus albellus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aquatic"
  },
  "Mergus merganser": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Aquatic"
  },
  "Mergus serrator": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Aquatic"
  },
  "Merops apiaster": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Merops persicus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Milvus migrans": {
+  "diet": "Omnivore",
   "lifestyle": "Aerial"
  },
  "Milvus milvus": {
+  "diet": "Omnivore",
   "habitat": "Upland",
   "lifestyle": "Generalist"
  },
  "Mimus polyglottos": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Mniotilta varia": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Molothrus ater": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Monticola saxatilis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Monticola solitarius": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Morus bassanus": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Motacilla alba": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Motacilla cinerea": {
+  "diet": "Invertivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Motacilla citreola": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Motacilla flava": {
+  "diet": "Invertivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Motacilla tschutschensis": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Muscicapa dauurica": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Muscicapa striata": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Nannopterum auritum": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Neophron percnopterus": {
+  "diet": "Scavenger",
   "lifestyle": "Generalist"
  },
  "Netta rufina": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Nucifraga caryocatactes": {
+  "diet": "Granivore",
   "lifestyle": "Insessorial"
  },
  "Numenius arquata": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Numenius borealis": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Numenius minutus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Numenius phaeopus": {
+  "diet": "Omnivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Nycticorax nycticorax": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Oceanites oceanicus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Oenanthe deserti": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Oenanthe hispanica": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Oenanthe isabellina": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Oenanthe leucopyga": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Oenanthe melanoleuca": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Oenanthe oenanthe": {
+  "diet": "Invertivore",
   "habitat": "Upland",
   "lifestyle": "Insessorial"
  },
  "Oenanthe pleschanka": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Onychoprion anaethetus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Oriolus oriolus": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Otis tarda": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Otus scops": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Oxyura jamaicensis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Pagophila eburnea": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Pandion haliaetus": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Aerial"
  },
  "Panurus biarmicus": {
+  "diet": "Invertivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Insessorial"
  },
  "Parkesia noveboracensis": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Parus major": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Passer domesticus": {
+  "diet": "Granivore",
   "habitat": "Urban",
   "lifestyle": "Terrestrial"
  },
  "Passer hispaniolensis": {
+  "diet": "Granivore",
   "lifestyle": "Terrestrial"
  },
  "Passer montanus": {
+  "diet": "Granivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Passerculus sandwichensis": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Passerina cyanea": {
+  "diet": "Granivore",
   "lifestyle": "Terrestrial"
  },
  "Pastor roseus": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Pelagodroma marina": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Pelecanus crispus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Perdix perdix": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Periparus ater": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Pernis apivorus": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Petrochelidon pyrrhonota": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Petronia petronia": {
+  "diet": "Granivore",
   "lifestyle": "Terrestrial"
  },
  "Phaethon aethereus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Phalacrocorax carbo": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aquatic"
  },
  "Phalaropus lobatus": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Phalaropus tricolor": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Phasianus colchicus": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Pheucticus ludovicianus": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Phoenicurus moussieri": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phoenicurus ochruros": {
+  "diet": "Invertivore",
   "habitat": "Urban",
   "lifestyle": "Insessorial"
  },
  "Phoenicurus phoenicurus": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus bonelli": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus borealis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus collybita": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus coronatus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus fuscatus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus griseolus": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Phylloscopus humei": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus ibericus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus inornatus": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus nitidus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus orientalis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus plumbeitarsus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus proregulus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus schwarzi": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus sibilatrix": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus tenellipes": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus trochiloides": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Phylloscopus trochilus": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Pica pica": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Picoides tridactylus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Picus viridis": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Terrestrial"
  },
@@ -1599,156 +2066,200 @@
   "habitat": "No single habitat"
  },
  "Pinicola enucleator": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Pipilo erythrophthalmus": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Piranga olivacea": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Piranga rubra": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Platalea leucorodia": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Plectrophenax nivalis": {
+  "diet": "Granivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Plegadis falcinellus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Pluvialis apricaria": {
+  "diet": "Invertivore",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Pluvialis dominica": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Pluvialis fulva": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Pluvialis squatarola": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Podiceps auritus": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Podiceps cristatus": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Podiceps grisegena": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aquatic"
  },
  "Podiceps nigricollis": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Podilymbus podiceps": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Poecile montana": {
   "habitat": "Woodland"
  },
  "Poecile montanus": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Poecile palustris": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Polysticta stelleri": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Porphyrio alleni": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Porphyrio martinicus": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Porphyrio porphyrio": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Porzana carolina": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Porzana porzana": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Procellaria aequinoctialis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Progne subis": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Prunella collaris": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Prunella modularis": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Terrestrial"
  },
  "Prunella montanella": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Psittacula krameri": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Pterodroma feae": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Pterodroma hasitata": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Pterodroma madeira": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Pterodroma mollis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Ptyonoprogne rupestris": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Puffinus baroli": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Puffinus mauretanicus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Puffinus puffinus": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Generalist"
  },
  "Puffinus yelkouan": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Pyrrhocorax pyrrhocorax": {
+  "diet": "Invertivore",
   "habitat": "Coastal",
   "lifestyle": "Terrestrial"
  },
  "Pyrrhula pyrrhula": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Rallus aquaticus": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Terrestrial"
  },
  "Recurvirostra avosetta": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Terrestrial"
  },
  "Regulus ignicapilla": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
@@ -1756,421 +2267,545 @@
   "habitat": "Woodland"
  },
  "Regulus regulus": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Remiz pendulinus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Rhodostethia rosea": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Riparia riparia": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Aerial"
  },
  "Rissa tridactyla": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Saxicola maurus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Saxicola rubetra": {
+  "diet": "Invertivore",
   "habitat": "Upland",
   "lifestyle": "Insessorial"
  },
  "Saxicola rubicola": {
+  "diet": "Invertivore",
   "habitat": "No single habitat",
   "lifestyle": "Insessorial"
  },
  "Saxicola stejnegeri": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Sayornis phoebe": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Scolopax rusticola": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Terrestrial"
  },
  "Seiurus aurocapilla": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Serinus serinus": {
+  "diet": "Granivore",
   "habitat": "No single habitat",
   "lifestyle": "Generalist"
  },
  "Setophaga americana": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga castanea": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga citrina": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga coronata": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga fusca": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga magnolia": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga pensylvanica": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga petechia": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga ruticilla": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga striata": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Setophaga tigrina": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Sibirionetta formosa": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Sitta canadensis": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Sitta europaea": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Somateria mollissima": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aquatic"
  },
  "Somateria spectabilis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Spatula clypeata": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Spatula discors": {
+  "diet": "Herbivore",
   "lifestyle": "Aquatic"
  },
  "Spatula querquedula": {
+  "diet": "Herbivore",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Sphyrapicus varius": {
+  "diet": "Omnivore",
   "lifestyle": "Insessorial"
  },
  "Spinus spinus": {
+  "diet": "Granivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Stercorarius longicaudus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aerial"
  },
  "Stercorarius maccormicki": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Stercorarius parasiticus": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Stercorarius pomarinus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aerial"
  },
  "Stercorarius skua": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Sterna dougallii": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Sterna forsteri": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Sterna hirundo": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Aerial"
  },
  "Sterna paradisaea": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Sternula albifrons": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Sternula antillarum": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Streptopelia decaocto": {
+  "diet": "Omnivore",
   "habitat": "Urban",
   "lifestyle": "Terrestrial"
  },
  "Streptopelia orientalis": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Streptopelia turtur": {
+  "diet": "Granivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Strix aluco": {
+  "diet": "Vertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Strix uralensis": {
+  "diet": "Vertivore",
   "lifestyle": "Insessorial"
  },
  "Sturnus unicolor": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Sturnus vulgaris": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Insessorial"
  },
  "Sula leucogaster": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Sula sula": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Surnia ulula": {
+  "diet": "Vertivore",
   "lifestyle": "Insessorial"
  },
  "Sylvia atricapilla": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Sylvia borin": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Sylvia curruca": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Sylvia melanocephala": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Sylvia subalpina": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Synthliboramphus antiquus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Syrrhaptes paradoxus": {
+  "diet": "Granivore",
   "lifestyle": "Terrestrial"
  },
  "Tachybaptus ruficollis": {
+  "diet": "Aquatic predator",
   "habitat": "Lowland wetland",
   "lifestyle": "Aquatic"
  },
  "Tachycineta bicolor": {
+  "diet": "Invertivore",
   "lifestyle": "Aerial"
  },
  "Tadorna ferruginea": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Tadorna tadorna": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Generalist"
  },
  "Tarsiger cyanurus": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Tetrao tetrix": {
+  "diet": "Herbivore",
   "lifestyle": "Terrestrial"
  },
  "Tetrao urogallus": {
+  "diet": "Herbivore",
   "habitat": "Woodland",
   "lifestyle": "Generalist"
  },
  "Tetrastes bonasia": {
+  "diet": "Herbivore",
   "lifestyle": "Generalist"
  },
  "Tetrax tetrax": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Thalassarche chlororhynchos": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Thalassarche melanophris": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Thalasseus bengalensis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Thalasseus elegans": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Thalasseus maximus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aerial"
  },
  "Thalasseus sandvicensis": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aerial"
  },
  "Tichodroma muraria": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Toxostoma rufum": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Tringa brevipes": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Tringa erythropus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Tringa flavipes": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Tringa glareola": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Tringa melanoleuca": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Tringa nebularia": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Tringa ochropus": {
+  "diet": "Aquatic predator",
   "habitat": "Upland",
   "lifestyle": "Terrestrial"
  },
  "Tringa solitaria": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Tringa stagnatilis": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Tringa totanus": {
+  "diet": "Aquatic predator",
   "habitat": "No single habitat",
   "lifestyle": "Terrestrial"
  },
  "Troglodytes troglodytes": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Turdus atrogularis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Turdus eunomus": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Turdus iliacus": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Insessorial"
  },
  "Turdus merula": {
+  "diet": "Omnivore",
   "habitat": "Woodland",
   "lifestyle": "Generalist"
  },
  "Turdus migratorius": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Turdus naumanni": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "Turdus obscurus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Turdus philomelos": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Generalist"
  },
  "Turdus pilaris": {
+  "diet": "Invertivore",
   "habitat": "Woodland",
   "lifestyle": "Generalist"
  },
  "Turdus ruficollis": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Turdus torquatus": {
+  "diet": "Omnivore",
   "habitat": "Upland",
   "lifestyle": "Insessorial"
  },
  "Turdus viscivorus": {
+  "diet": "Omnivore",
   "habitat": "No single habitat",
   "lifestyle": "Insessorial"
  },
  "Tyrannus tyrannus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Tyto alba": {
+  "diet": "Vertivore",
   "habitat": "Farmland",
   "lifestyle": "Insessorial"
  },
  "Upupa epops": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Uria aalge": {
+  "diet": "Aquatic predator",
   "habitat": "Coastal",
   "lifestyle": "Aquatic"
  },
  "Uria lomvia": {
+  "diet": "Aquatic predator",
   "lifestyle": "Aquatic"
  },
  "Vanellus cinereus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Vanellus gregarius": {
+  "diet": "Invertivore",
   "lifestyle": "Terrestrial"
  },
  "Vanellus leucurus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Vanellus vanellus": {
+  "diet": "Omnivore",
   "habitat": "Farmland",
   "lifestyle": "Terrestrial"
  },
  "Vermivora chrysoptera": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Vireo flavifrons": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Vireo olivaceus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Vireo philadelphicus": {
+  "diet": "Invertivore",
   "lifestyle": "Insessorial"
  },
  "Xema sabini": {
+  "diet": "Aquatic predator",
   "lifestyle": "Generalist"
  },
  "Xenus cinereus": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Zapornia parva": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Zapornia pusilla": {
+  "diet": "Aquatic predator",
   "lifestyle": "Terrestrial"
  },
  "Zenaida macroura": {
+  "diet": "Granivore",
   "lifestyle": "Terrestrial"
  },
  "Zonotrichia albicollis": {
+  "diet": "Omnivore",
   "lifestyle": "Terrestrial"
  },
  "Zonotrichia leucophrys": {
+  "diet": "Omnivore",
   "lifestyle": "Generalist"
  },
  "Zoothera dauma": {
+  "diet": "Invertivore",
   "lifestyle": "Generalist"
  },
  "junco hyemalis": {
+  "diet": "Granivore",
   "lifestyle": "Generalist"
  }
 }
