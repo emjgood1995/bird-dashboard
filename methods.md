@@ -99,7 +99,7 @@ The 95% range uses Chao's variance formula with a log-normal interval, so it can
 
 **Habitat groups.** *Community make-up → Habitat* groups species by their UK breeding habitat from BoCC5 (farmland, woodland, lowland wetland, coastal, upland, urban). These are the groupings behind the UK government's farmland, woodland and wetland bird indicators. *No single habitat* covers widespread generalists and birds that only visit outside the breeding season.
 
-**Conservation tab** (Species → Conservation).
+**Conservation tab** (Community → Conservation).
 - **Share of concern:** each week, the share of species heard that are Red or Amber listed.
 - **Red-list watch:** every day each Red- (or Amber-) listed species was heard this year.
 - **Aerial insect-eaters:** species with AVONET's *aerial* lifestyle and *invertivore* diet (Swift, swallows and martins). It shows when they were present, and their response to warmth, wind and rain using the weather method in section 7.

@@ -3926,6 +3926,7 @@ _pages = [
     "Trends",
     "Daily Rhythms",
     "Species",
+    "Community",
     "Nearby Sightings",
     "Data Quality",
 ]
@@ -6286,7 +6287,7 @@ elif page == "Data Quality":
                 report_save_result(error, f"Classified **{sci_name}** as *{diet}*.")
 
 # ── Species ─────────────────────────────────────────────────────────────────
-elif page == "Species":
+elif page in ("Species", "Community"):
     sp_all = filtered.dropna(subset=["timestamp"]).copy(deep=False)
     if sp_all.empty:
         st.info("No species available for the current filters.")
@@ -6312,12 +6313,17 @@ elif page == "Species":
         if st.session_state.get("se_species") not in species_labels:
             st.session_state["se_species"] = bird_of_day
 
-        sp_view = page_tabs("species", {
-            "One species": (":material/flutter_dash:", "Profile, facts and when it's about"),
-            "All species": (":material/list:", "Every species recorded, side by side"),
-            "How species relate": (":material/hub:", "Which birds behave alike and turn up together"),
-            "Conservation": (":material/shield:", "Red and Amber listed birds, and the groups the UK tracks"),
-        })
+        if page == "Species":
+            sp_view = page_tabs("species", {
+                "All species": (":material/list:", "Every species recorded; click one to open it"),
+                "One species": (":material/flutter_dash:", "Profile, facts and when it's about"),
+            })
+        else:
+            sp_view = page_tabs("community", {
+                "Through the year": (":material/calendar_month:", "When each species is about, month by month"),
+                "How species relate": (":material/hub:", "Which birds behave alike and turn up together"),
+                "Conservation": (":material/shield:", "Red and Amber listed birds, and the groups the UK tracks"),
+            })
 
         if sp_view == "One species":
             chosen_label = st.selectbox("Choose a species", species_labels, key="se_species")
@@ -6489,49 +6495,93 @@ elif page == "Species":
                     return ""
                 return "⚠ unreliable" if r["status"] == "unreliable" else f"✓ {r['precision']:.0%} correct"
             summary["Accuracy"] = summary["Com_Name"].map(accuracy_label)
+            summary["Habitat"] = habitat_of(summary["Sci_Name"]).values
             summary = summary.sort_values("Detections", ascending=False).reset_index(drop=True)
-            summary_labels = (summary["Com_Name"] + "  (" + summary["Sci_Name"] + ")").tolist()
+
+            # Filters: each narrows the list; leaving one empty means "all".
+            filter_specs = [
+                ("Conservation", "Conservation", CONSERVATION_ORDER),
+                ("Status", "UK status", UK_STATUS_ORDER),
+                ("Diet", "Diet", list(DIET_COLORS)),
+                ("Habitat", "Habitat", HABITAT_ORDER),
+            ]
+            shown = summary
+            for (col, label, order), slot in zip(filter_specs, st.columns(len(filter_specs))):
+                present = set(summary[col].astype(str))
+                options = [o for o in order if o in present] + sorted(present - set(order))
+                picked = slot.multiselect(label, options, key=f"allsp_filter_{col}", placeholder="All")
+                if picked:
+                    shown = shown[shown[col].astype(str).isin(picked)]
+            shown = shown.reset_index(drop=True)
 
             a1, a2, a3 = st.columns(3)
-            a1.metric("Species recorded", f"{len(summary):,}")
-            a2.metric("Seen on one day only", f"{int((summary['Days'] == 1).sum()):,}")
+            a1.metric("Species shown" if len(shown) < len(summary) else "Species recorded",
+                      f"{len(shown):,}" + (f" of {len(summary):,}" if len(shown) < len(summary) else ""))
+            a2.metric("Seen on one day only", f"{int((shown['Days'] == 1).sum()):,}")
             rec_start = sp_all["timestamp"].min()
             a3.metric("Recording since", f"{rec_start.day} {rec_start:%b %Y}")
 
-            st.caption("Click a column heading to sort (e.g. Detections, to find the rarest), "
-                       "or click a row to open that species' profile.")
+            if shown.empty:
+                st.info("No species match those filters.")
+            else:
+                st.caption("Click a column heading to sort (e.g. Detections, to find the rarest), "
+                           "or click a row to open that species' profile.")
+                shown_labels = (shown["Com_Name"] + "  (" + shown["Sci_Name"] + ")").tolist()
 
-            def open_species_profile():
-                rows = st.session_state["all_species_table"].selection.rows
-                if rows:
-                    st.session_state["se_species"] = summary_labels[rows[0]]
-                    st.session_state["pagetabs_species"] = "One species"
+                def open_species_profile():
+                    rows = st.session_state["all_species_table"].selection.rows
+                    if rows:
+                        st.session_state["se_species"] = shown_labels[rows[0]]
+                        st.session_state["pagetabs_species"] = "One species"
 
-            st.dataframe(
-                summary.drop(columns="Sci_Name").rename(columns={"Com_Name": "Species"}),
-                hide_index=True,
-                width="stretch",
-                height=min(38 * len(summary) + 40, 560),
-                on_select=open_species_profile,
-                selection_mode="single-row",
-                key="all_species_table",
-                column_config={
-                    "Detections": st.column_config.NumberColumn(format="%d"),
-                    "Days": st.column_config.NumberColumn("Days recorded", format="%d"),
-                    "First": st.column_config.DateColumn("First seen", format="D MMM YYYY"),
-                    "Last": st.column_config.DateColumn("Last seen", format="D MMM YYYY"),
-                    "Streak": st.column_config.NumberColumn(
-                        "Longest streak", format="%d days", help="Most consecutive days recorded"),
-                    "Confidence": st.column_config.NumberColumn(
-                        "Avg confidence", format="%.2f", help="Average BirdNET confidence"),
-                    "Accuracy": st.column_config.TextColumn(
-                        "Accuracy", help="From blind calibration (Data Quality → Calibrate); blank until "
-                                         f"a species has {CALIB_MIN_ANSWERED} answers."),
-                },
-            )
+                table = shown[["Com_Name", "Conservation", "Status", "Diet", "Habitat", "Detections", "Days",
+                               "First", "Last", "Streak", "Confidence", "Accuracy"]].rename(
+                    columns={"Com_Name": "Species", "Status": "UK status"})
+                palettes = {"Conservation": CONSERVATION_COLORS, "UK status": UK_STATUS_COLORS,
+                            "Diet": DIET_COLORS, "Habitat": HABITAT_COLORS}
 
-            st.divider()
-            st.subheader("Phenology calendar")
+                def tint(value, palette):
+                    colour = palette.get(str(value))
+                    if not colour:
+                        return ""
+                    return f"background-color: rgba({_hex_to_rgb(colour)}, 0.2); color: #1E2A2B"
+
+                styled = table.style
+                for col, palette in palettes.items():
+                    styled = styled.map(tint, palette=palette, subset=[col])
+                styled = styled.map(lambda v: "color: #b23c2f" if str(v).startswith("⚠") else "",
+                                    subset=["Accuracy"])
+
+                st.dataframe(
+                    styled,
+                    hide_index=True,
+                    width="stretch",
+                    height=min(38 * len(table) + 40, 560),
+                    on_select=open_species_profile,
+                    selection_mode="single-row",
+                    key="all_species_table",
+                    column_config={
+                        "Species": st.column_config.TextColumn("Species", pinned=True),
+                        "Conservation": st.column_config.TextColumn(
+                            "Conservation", help="UK Birds of Conservation Concern 5 (2021)"),
+                        "Diet": st.column_config.TextColumn("Diet", help="Main diet (AVONET)"),
+                        "Habitat": st.column_config.TextColumn("Habitat", help=HABITAT_HELP),
+                        "Detections": st.column_config.ProgressColumn(
+                            "Detections", format="%d", min_value=0, max_value=int(summary["Detections"].max())),
+                        "Days": st.column_config.NumberColumn("Days recorded", format="%d"),
+                        "First": st.column_config.DateColumn("First seen", format="D MMM YYYY"),
+                        "Last": st.column_config.DateColumn("Last seen", format="D MMM YYYY"),
+                        "Streak": st.column_config.NumberColumn(
+                            "Longest streak", format="%d days", help="Most consecutive days recorded"),
+                        "Confidence": st.column_config.NumberColumn(
+                            "Avg confidence", format="%.2f", help="Average BirdNET confidence"),
+                        "Accuracy": st.column_config.TextColumn(
+                            "Accuracy", help="From blind calibration (Data Quality → Calibrate); blank until "
+                                             f"a species has {CALIB_MIN_ANSWERED} answers."),
+                    },
+                )
+
+        elif sp_view == "Through the year":
             st.caption("When each species is about through the year. Darker means more activity that month.")
             ph1, ph2 = st.columns(2)
             pheno_top_n = ph1.slider("Number of species", 5, 60, 25, key="pheno_top_n")
