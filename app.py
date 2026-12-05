@@ -1588,6 +1588,18 @@ def undo_last_calibration():
         save_calibration_answer(last, None)
 
 
+def calibration_status_label(com, prog_row):
+    """Short calibration state for the species picker: calibrated, unreliable, in progress…"""
+    status = CALIB_RESULTS.get(com, {}).get("status")
+    if status == "calibrated":
+        return "✓ calibrated"
+    if status == "unreliable":
+        return "⚠ unreliable"
+    if prog_row["answered"] >= prog_row["sampled"]:
+        return "all answered, waiting for more clips"
+    return "in progress" if prog_row["answered"] else "not started"
+
+
 def save_calibration_answer(clip_key, answer, instead=None):
     """Record (or with answer=None, undo) a blind answer. Stored in R2, so the app doesn't redeploy.
 
@@ -6049,11 +6061,15 @@ elif page == "Data Quality":
             else:
                 cal_species = st.selectbox(
                     "Species", list(progress.index), key="calib_species",
-                    # No live counts in the labels: Streamlit doesn't redraw the selected option's text
-                    # when only its label changes, so it lagged an answer behind the progress bar below.
+                    # A status rather than live counts: Streamlit doesn't redraw the selected option's
+                    # text when only its label changes, so a count lagged an answer behind the bar
+                    # below. The status changes rarely, so it stays right.
+                    format_func=lambda sp: f"{sp} · {calibration_status_label(sp, progress.loc[sp])}",
                     help="Species with the most clips are listed first. Each can hold up to "
-                         f"{target} clips once the sample is complete. The bar below shows how many "
-                         "you've answered.",
+                         f"{target} clips once the sample is complete. ✓ calibrated: accuracy measured; "
+                         "⚠ unreliable: too often wrong to trust; in progress: fewer than "
+                         f"{CALIB_MIN_ANSWERED} answers (or too few confidence bands) so far; all answered: "
+                         "nothing left until more clips are sampled. The bar below shows how many you've answered.",
                 )
                 sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
                 order = sorted(sp_cal.index)
