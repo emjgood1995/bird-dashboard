@@ -2822,28 +2822,45 @@ def add_arrival_insights(all_news, current_news, start_date, end_date, events, i
         )
 
 
+def same_season_window(all_news, current_news, start_date, end_date):
+    """Days from the same calendar months as the period (outside the period itself), or None
+    if there are fewer than max(7, period length) of them.
+
+    Unlike comparison_window there is no fallback to the whole record: comparing a December
+    with an average that includes summer would make every summer visitor look "unusually quiet".
+    """
+    period_days = (end_date - start_date).days + 1
+    months = set(current_news["month_num"].dropna().astype(int).unique().tolist())
+    comp = all_news[
+        ~((all_news["date"] >= start_date) & (all_news["date"] <= end_date)) &
+        (all_news["month_num"].isin(months))
+    ]
+    if comp["date"].nunique() < max(7, period_days):
+        return None
+    return comp
+
+
 def add_species_change_insights(all_news, current_news, start_date, end_date, events, insights):
+    """'Activity spiked' / 'unusually quiet' headlines: this period against the same time of year.
+
+    Only made when the same months have enough other recorded days to compare with. Counts are
+    per day the recorder ran, so a gap in recording doesn't read as a quiet spell. 'Quiet' needs
+    a species that was a regular in the comparison (heard on at least half its days).
+    """
     if len(all_news) == 0 or len(current_news) == 0:
         return
 
-    period_days = (end_date - start_date).days + 1
     months = set(current_news["month_num"].dropna().astype(int).unique().tolist())
     current_counts = current_news["Com_Name"].value_counts()
+    period_days = current_news["date"].nunique()  # days the recorder ran in the period
 
-    comparison = all_news[
-        ~((all_news["date"] >= start_date) & (all_news["date"] <= end_date)) &
-        (all_news["month_num"].isin(months))
-    ].copy(deep=False)
-    comparison_days = comparison["date"].nunique()
-    if comparison_days < max(7, period_days):
-        comparison = all_news[
-            ~((all_news["date"] >= start_date) & (all_news["date"] <= end_date))
-        ].copy(deep=False)
-        comparison_days = comparison["date"].nunique()
-    if comparison_days == 0:
+    comparison = same_season_window(all_news, current_news, start_date, end_date)
+    if comparison is None:
         return
+    comparison_days = comparison["date"].nunique()
 
     baseline_counts = comparison["Com_Name"].value_counts()
+    baseline_days = comparison.groupby("Com_Name")["date"].nunique()
     species = sorted(set(current_counts.index).union(set(baseline_counts.index)))
 
     spikes = []
@@ -2862,7 +2879,8 @@ def add_species_change_insights(all_news, current_news, start_date, end_date, ev
                 sp,
                 {"type": "species_recent", "species": sp},
             ))
-        elif expected >= 10 and current <= expected * 0.35:
+        elif (expected >= 10 and current <= expected * 0.35
+              and baseline_days.get(sp, 0) >= 0.5 * comparison_days):
             event_matches = matching_events(sp, events, trigger="drop_vs_last_year", months=months)
             change = pct_change(current, expected)
             headline = event_matches[0].get("label", f"{sp} unusually quiet") if event_matches else f"{sp} unusually quiet"
@@ -3806,16 +3824,16 @@ def mini_species_season(all_news, species, start_date, end_date, category):
 def mini_species_recent(all_news, current_news, species, start_date, end_date):
     """A species' last 60 days against its typical day for this time of year.
 
-    Matches the "activity spiked / unusually quiet" headlines, which compare the
-    period with the same species' days in the comparison window (same month).
+    Matches the "activity spiked / unusually quiet" headlines: the band is the species' count on
+    each recorded day of the same months (same_season_window), the days the headline compares with.
     """
     sp = all_news[all_news["Com_Name"] == species]
     dates = pd.date_range(all_news["date"].min(), end_date, freq="D").date
     counts = sp.groupby("date").size().reindex(dates, fill_value=0)
-    comp = comparison_window(all_news, current_news, start_date, end_date)
-    comp_days = sorted(comp["date"].unique())
-    if len(comp_days) < 5:
+    comp = same_season_window(all_news, current_news, start_date, end_date)
+    if comp is None:
         return None
+    comp_days = sorted(comp["date"].unique())
     typical = counts.reindex(comp_days, fill_value=0)
     low, med, high = typical.quantile([0.25, 0.5, 0.75])
     shown = counts[counts.index >= end_date - datetime.timedelta(days=59)]
