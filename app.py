@@ -855,7 +855,9 @@ def fetch_xc_audios(sci_name: str, com_name: str = "", per_kind: int = 10, _key:
         if r.get("id") in seen_ids or r.get("status", "identified") != "identified" or not r.get("file"):
             continue
         seen_ids.add(r.get("id"))
-        place = ", ".join(x for x in (r.get("loc", "").split(",")[0].strip(), r.get("cnt", "")) if x)
+        cnt = r.get("cnt", "")
+        place = ", ".join(x for x in (r.get("loc", "").split(",")[0].strip(),
+                                       "" if cnt.lower() == "united kingdom" else cnt) if x)
         found.append({
             "file": r["file"], "page": r.get("url", ""), "title": f"XC{r.get('id')}",
             "format": {"wav": "audio/wav", "ogg": "audio/ogg", "flac": "audio/flac"}.get(
@@ -863,7 +865,7 @@ def fetch_xc_audios(sci_name: str, com_name: str = "", per_kind: int = 10, _key:
             "kind": _reference_kind(r.get("type", ""), ""),
             "credit": (r.get("rec") or "")[:60], "licence": _licence_label(r.get("lic")),
             "source": "xeno-canto", "place": r.get("cnt", ""),
-            "label": " · ".join(x for x in (place, f"quality {r.get('q')}", r.get("length", ""),
+            "label": " · ".join(x for x in (place, r.get("q", ""), r.get("length", ""),
                                             (r.get("rec") or "")[:30]) if x),
             # Cleaner first: UK, best quality, no other species named in the background.
             "_rank": (r.get("cnt", "").lower() != "united kingdom", XC_QUALITY_RANK.get(r.get("q"), 2),
@@ -890,10 +892,11 @@ def reference_recordings(sci_name, com_name):
     return refs or fetch_bird_audios(sci_name, com_name, limit=30)
 
 
-def choose_reference(sci_name, com_name, key):
+def choose_reference(sci_name, com_name, key, side=False):
     """Picker for a species' reference recordings (shown only if there's a choice).
 
-    Place it in a row above the garden/reference columns so both players stay level.
+    Place it in a row above the garden/reference columns so both players stay level, or with
+    side=True in a narrow column beside them.
     Returns the chosen recording, or None if Commons has none.
     """
     refs = reference_recordings(sci_name, com_name)
@@ -902,12 +905,16 @@ def choose_reference(sci_name, com_name, key):
     kinds = list(dict.fromkeys(r["kind"] for r in refs))  # already in REFERENCE_KINDS order
     kind = kinds[0]
     if len(kinds) > 1:
-        kind = st.segmented_control(
-            "Reference: type of sound", kinds, default=kinds[0], key=f"{key}_{sci_name}_kind",
+        kind_args = dict(
             format_func=lambda k: "Other" if k == "Recording" else k,
             help="Birds have several quite different sounds, so compare like with like. Types are the "
                  "recordist's own (xeno-canto) or come from the file's description (Wikimedia Commons).",
-        ) or kinds[0]
+        )
+        if side:  # narrow column beside the spectrograms: a vertical list fits without scrolling
+            kind = st.radio("Reference: type of sound", kinds, key=f"{key}_{sci_name}_kind", **kind_args)
+        else:
+            kind = st.segmented_control("Reference: type of sound", kinds, default=kinds[0],
+                                        key=f"{key}_{sci_name}_kind", **kind_args) or kinds[0]
     options = [r for r in refs if r["kind"] == kind][:10]
     if len(options) == 1:
         return options[0]
@@ -916,8 +923,8 @@ def choose_reference(sci_name, com_name, key):
         format_func=lambda i: f"{i + 1}. " + (options[i].get("label")
                                                or " · ".join(x for x in (options[i]["title"][:45],
                                                                          options[i]["credit"][:30]) if x)),
-        help="Best first: UK recordings, then quality A before B, then those with fewest other "
-             "species in the background.",
+        help="Place · xeno-canto quality grade (A best) · length · recordist. Best first: UK recordings "
+             "(country shown only if elsewhere), then A before B, then fewest other species in the background.",
     )
     return options[pick or 0]
 
@@ -6044,10 +6051,10 @@ elif page == "Data Quality":
                 sci = sp_cal.loc[key, "Sci_Name"]
                 with st.container(border=True):
                     st.markdown(f"{clip_heading} Is this a **{cal_species}**?")
-                    _, ref_pick_col = st.columns(2, gap="medium")
-                    with ref_pick_col:
-                        cal_ref = choose_reference(sci, cal_species, key="calref")
-                    g_col, r_col = st.columns(2, gap="medium")
+                    # Pickers in a narrow column to the right, so nothing sits empty above the garden clip.
+                    g_col, r_col, pick_col = st.columns([2, 2, 1.1], gap="medium")
+                    with pick_col:
+                        cal_ref = choose_reference(sci, cal_species, key="calref", side=True)
                     with g_col:
                         st.caption("Your garden")
                         st.audio(clip_url(key), format="audio/mpeg")
@@ -6330,10 +6337,9 @@ elif page == "Data Quality":
                     pick = st.selectbox(f"Listen to a one-off ({len(playable):,} with recordings)", labels,
                                         key="oneoff_listen")
                     row = playable.iloc[labels.index(pick)]
-                    _, ref_pick_col = st.columns(2, gap="medium")
-                    with ref_pick_col:
-                        oneoff_ref = choose_reference(row["Sci_Name"], row["Com_Name"], key="oneoffref")
-                    l_col, r_col = st.columns(2, gap="medium")
+                    l_col, r_col, pick_col = st.columns([2, 2, 1.1], gap="medium")
+                    with pick_col:
+                        oneoff_ref = choose_reference(row["Sci_Name"], row["Com_Name"], key="oneoffref", side=True)
                     with l_col:
                         st.caption("Your garden")
                         st.audio(clip_url(row["key"]), format="audio/mpeg")
