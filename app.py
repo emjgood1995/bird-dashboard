@@ -812,13 +812,89 @@ def fetch_bird_audios(sci_name: str, com_name: str = "", limit: int = 6):
     return sorted(chosen, key=lambda r: REFERENCE_KINDS.index(r["kind"]))
 
 
+def xeno_canto_key():
+    """The app's xeno-canto API key from secrets ([xeno_canto] key = "..."), or None."""
+    try:
+        return st.secrets.get("xeno_canto", {}).get("key") or None
+    except Exception:
+        return None
+
+
+XC_QUALITY_RANK = {"A": 0, "B": 1}
+
+
+def _licence_label(url):
+    """'https://creativecommons.org/licenses/by-nc-sa/4.0/' -> 'CC BY-NC-SA 4.0'."""
+    m = re.search(r"licenses/([a-z-]+)/([\d.]+)", url or "")
+    return f"CC {m.group(1).upper()} {m.group(2)}" if m else ""
+
+
+def _xc_search(query, key):
+    r = requests.get("https://xeno-canto.org/api/3/recordings", headers=WIKI_HEADERS, timeout=(3, 10),
+                     params={"query": query, "key": key, "per_page": 100})
+    r.raise_for_status()
+    return r.json().get("recordings", [])
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def fetch_xc_audios(sci_name: str, com_name: str = "", limit: int = 6, _key: str = ""):
+    """Up to `limit` reference recordings of a species from xeno-canto, in the same form as
+    fetch_bird_audios. UK recordings first (quality A or B, under two minutes), topped up from
+    the rest of Europe if the UK has too few. [] if none; raises on a network or API error,
+    so failures aren't cached. The key is left out of the cache key (leading underscore).
+
+    The sound type ("song", "call", "alarm call", "flight call") is the recordist's own label.
+    Only the species name and the app's key are sent.
+    """
+    base = f'sp:"{sci_name.lower()}" q:">C" len:"<120"'
+    recs = _xc_search(f'{base} cnt:"united kingdom"', _key)
+    if len(recs) < limit:
+        recs += _xc_search(f"{base} area:europe", _key)
+    found, seen_ids = [], set()
+    for r in recs:
+        if r.get("id") in seen_ids or r.get("status", "identified") != "identified" or not r.get("file"):
+            continue
+        seen_ids.add(r.get("id"))
+        found.append({
+            "file": r["file"], "page": r.get("url", ""), "title": f"XC{r.get('id')}",
+            "format": "audio/mpeg",
+            "kind": _reference_kind(r.get("type", ""), ""),
+            "credit": (r.get("rec") or "")[:60], "licence": _licence_label(r.get("lic")),
+            "source": "xeno-canto", "place": r.get("cnt", ""),
+            # Cleaner first: UK, best quality, no other species named in the background.
+            "_rank": (r.get("cnt", "").lower() != "united kingdom", XC_QUALITY_RANK.get(r.get("q"), 2),
+                      len(r.get("also") or [])),
+        })
+    found.sort(key=lambda x: x["_rank"])
+    chosen, seen = [], set()
+    for item in found:  # one of each kind first, then the best of the rest
+        if item["kind"] not in seen:
+            chosen.append(item)
+            seen.add(item["kind"])
+    chosen += [item for item in found if item not in chosen]
+    chosen = [{k: v for k, v in item.items() if k != "_rank"} for item in chosen[:limit]]
+    return sorted(chosen, key=lambda r: REFERENCE_KINDS.index(r["kind"]))
+
+
+def reference_recordings(sci_name, com_name):
+    """xeno-canto recordings when the app has a key and finds some; otherwise Wikimedia Commons."""
+    key = xeno_canto_key()
+    refs = []
+    if key:
+        try:
+            refs = fetch_xc_audios(sci_name, com_name, _key=key)
+        except Exception:
+            refs = []
+    return refs or fetch_bird_audios(sci_name, com_name)
+
+
 def choose_reference(sci_name, com_name, key):
     """Picker for a species' reference recordings (shown only if there's a choice).
 
     Place it in a row above the garden/reference columns so both players stay level.
     Returns the chosen recording, or None if Commons has none.
     """
-    refs = fetch_bird_audios(sci_name, com_name)
+    refs = reference_recordings(sci_name, com_name)
     if not refs:
         return None
     counts, labels = {}, []
@@ -830,7 +906,8 @@ def choose_reference(sci_name, com_name, key):
         pick = st.segmented_control(
             "Reference recording", labels, default=labels[0], key=f"{key}_{sci_name}",
             help="Birds have several quite different calls, so compare against more than one recording. "
-                 "Labels come from each recording's Wikimedia description.",
+                 "Labels are the recordist's own (xeno-canto) or come from the file's description "
+                 "(Wikimedia Commons).",
         ) or labels[0]
     return refs[labels.index(pick)]
 
@@ -839,14 +916,16 @@ def show_reference(ref, com_name, key):
     """A reference recording with its spectrogram and credit (the column beside a garden clip)."""
     st.caption(f"Reference {com_name}" + (f" · {ref['kind'].lower()}" if ref else ""))
     if not ref:
-        st.caption("No reference recording found on Wikimedia Commons.")
+        st.caption("No reference recording found on xeno-canto or Wikimedia Commons.")
         return
     st.audio(ref["file"], format=ref["format"])
     spec = reference_spectrogram(ref["file"])
     if spec is not None:
         show_spectrogram(spec, key=f"spec_{key}_{ref['title']}")
     credit = " · ".join(x for x in (ref["credit"], ref["licence"]) if x)
-    st.caption(f"[Wikimedia Commons]({ref['page']})" + (f" · {credit}" if credit else "")
+    source = ref.get("source", "Wikimedia Commons")
+    where = f" · {ref['title']}" + (f", {ref['place']}" if ref.get("place") else "") if source == "xeno-canto" else ""
+    st.caption(f"[{source}]({ref['page']}){where}" + (f" · {credit}" if credit else "")
                + (f" · first {SPEC_MAX_SECONDS} seconds shown" if spec is not None else ""))
 
 
@@ -5934,10 +6013,11 @@ elif page == "Data Quality":
             else:
                 cal_species = st.selectbox(
                     "Species", list(progress.index), key="calib_species",
-                    format_func=lambda sp: (f"{sp}: {progress.loc[sp, 'answered']} of "
-                                            f"{progress.loc[sp, 'sampled']} answered"),
+                    # No live counts in the labels: Streamlit doesn't redraw the selected option's text
+                    # when only its label changes, so it lagged an answer behind the progress bar below.
                     help="Species with the most clips are listed first. Each can hold up to "
-                         f"{target} clips once the sample is complete.",
+                         f"{target} clips once the sample is complete. The bar below shows how many "
+                         "you've answered.",
                 )
                 sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
                 order = sorted(sp_cal.index)

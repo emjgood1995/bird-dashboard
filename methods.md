@@ -154,7 +154,7 @@ The **NMDS** map places species with similar timing near each other.
 
 **Descriptions** come from Wikipedia's page summaries.
 
-**Reference recordings** come from Wikimedia Commons, with a link to each file's page for its recordist and licence.
+**Reference recordings** come from **xeno-canto** (xeno-canto.org), the community archive of wildlife sound recordings. The app asks for recordings of the species rated A or B for quality and under two minutes long, from the UK first, topped up from elsewhere in Europe when the UK has too few. Recordings with no other species named in the background come first. The picker offers one of each sound type (song, call, alarm call, flight call) using the type the recordist gave, so a short call can be compared against a call rather than a song. Each recording is credited with its XC number, country, recordist and Creative Commons licence, linking to its xeno-canto page. If xeno-canto can't be reached, recordings come from Wikimedia Commons instead, labelled from each file's description.
 
 **Spectrograms** are drawn from the audio itself with a short-time Fourier transform (SciPy: Virtanen et al. 2020):
 - 1,024-sample segments with 75% overlap;
@@ -216,6 +216,7 @@ The exact numerical thresholds for each criterion are set out in Stanbury et al.
 - Clarke, K. R. (1993). Non-parametric multivariate analyses of changes in community structure. *Australian Journal of Ecology* 18(1), 117–143. [doi:10.1111/j.1442-9993.1993.tb00438.x](https://doi.org/10.1111/j.1442-9993.1993.tb00438.x)
 - Colwell, R. K. & Coddington, J. A. (1994). Estimating terrestrial biodiversity through extrapolation. *Philosophical Transactions of the Royal Society of London B* 345(1311), 101–118. [doi:10.1098/rstb.1994.0091](https://doi.org/10.1098/rstb.1994.0091)
 - Efron, B. & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. New York: Chapman & Hall.
+- xeno-canto Foundation (2026). xeno-canto: sharing wildlife sounds from around the world. API v3, accessed live and cached for one day. [xeno-canto.org](https://xeno-canto.org/)
 - GBIF.org (2026). GBIF occurrence search and maps API: UK bird records, accessed live and cached for 30 days. [gbif.org](https://www.gbif.org/)
 - GBIF Secretariat (2023). GBIF Backbone Taxonomy. Checklist dataset. [doi:10.15468/39omei](https://doi.org/10.15468/39omei)
 - Hersbach, H. et al. (2020). The ERA5 global reanalysis. *Quarterly Journal of the Royal Meteorological Society* 146(730), 1999–2049. [doi:10.1002/qj.3803](https://doi.org/10.1002/qj.3803)
