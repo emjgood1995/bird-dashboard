@@ -238,7 +238,7 @@ st.markdown("""
 
   /* Page view switchers (page_tabs helper): styled as a full-width tab bar */
   /* The invisible scroll-to-top script frame shouldn't take up any space. */
-  [data-testid="stElementContainer"]:has(iframe[height="0"]) { display: none !important; }
+  [data-testid="stElementContainer"]:has(iframe[data-testid="stIFrame"]) { display: none !important; }
   /* Species names in text link to their profile: same colour as the text, dotted underline. */
   .stApp a.sp-link, .stApp a.sp-link:visited {
     color: inherit !important;
@@ -1452,6 +1452,45 @@ def calibration_answers():
     return dict(load_r2_json(f"{calib_prefix(cfg)}/answers.json", {}))
 
 
+def calibration_later():
+    """Clips put aside with "Come back to this", oldest first. Kept apart from the answers,
+    so they never count towards accuracy."""
+    cfg = r2_settings()
+    if cfg is None:
+        return []
+    return list(load_r2_json(f"{calib_prefix(cfg)}/later.json", []))
+
+
+def _write_calibration_later(later):
+    cfg = r2_settings()
+    r2_client_from_settings(cfg).put_object(Bucket=cfg["bucket"], Key=f"{calib_prefix(cfg)}/later.json",
+                                            Body=json.dumps(later, indent=1).encode(),
+                                            ContentType="application/json")
+    _fetch_r2_json.clear()
+
+
+def save_calibration_later(clip_key, keep=True):
+    """Put a clip aside to come back to (or, with keep=False, take it off that list)."""
+    _fetch_r2_json.clear()
+    later = [k for k in calibration_later() if k != clip_key]
+    if keep:
+        later.append(clip_key)  # to the back of the list, even if it was already on it
+    try:
+        _write_calibration_later(later)
+        st.session_state["calib_last"] = ("later", clip_key) if keep else None
+        st.session_state.pop("calib_error", None)
+    except Exception as exc:
+        st.session_state["calib_error"] = f"Couldn't save that: {exc}"
+
+
+def undo_last_calibration():
+    last = st.session_state.get("calib_last")
+    if isinstance(last, tuple) and last[0] == "later":
+        save_calibration_later(last[1], keep=False)
+    elif last:
+        save_calibration_answer(last, None)
+
+
 def save_calibration_answer(clip_key, answer, instead=None):
     """Record (or with answer=None, undo) a blind answer. Stored in R2, so the app doesn't redeploy.
 
@@ -1477,6 +1516,11 @@ def save_calibration_answer(clip_key, answer, instead=None):
     except Exception as exc:
         st.session_state["calib_error"] = f"Couldn't save that answer: {exc}"
     _fetch_r2_json.clear()
+    if answer is not None and clip_key in calibration_later():
+        try:
+            _write_calibration_later([k for k in calibration_later() if k != clip_key])
+        except Exception:
+            pass  # it would only reappear in the "Come back to" list, already answered
 
 
 NOT_A_LISTED_SPECIES = ["Not a bird (noise, voice, etc.)", "Another species not listed"]
@@ -2039,9 +2083,9 @@ def scroll_to_top_on_change(name, value):
         return
     # A fresh number each time, so Streamlit draws a new frame and the script runs again.
     n = st.session_state["_scroll_nonce"] = st.session_state.get("_scroll_nonce", 0) + 1
-    import streamlit.components.v1 as components
-    components.html(f"<script>/* {n} */ const m = window.parent.document.querySelector('[data-testid=\"stMain\"]');"
-                    "if (m) m.scrollTo({top: 0});</script>", height=0)
+    # Fixed script written here, never user input, so st.iframe's same-origin access is safe.
+    st.iframe(f"<script>/* {n} */ const m = window.parent.document.querySelector('[data-testid=\"stMain\"]');"
+              "if (m) m.scrollTo({top: 0});</script>", height=1)
 
 
 def page_tabs(name, views):
@@ -5758,10 +5802,16 @@ elif page == "Data Quality":
             c2.metric("Answered", f"{int(cal['answer'].notna().sum()):,}")
             c3.metric("Species sampled", f"{len(progress):,}")
 
+            unanswered = set(cal.loc[cal["answer"].isna(), "key"])
+            later = [k for k in calibration_later() if k in unanswered]
+            later_set = set(later)
             calib_mode = st.radio(
-                "Work through", ["Newest first", "One species"], key="calib_mode", horizontal=True,
+                "Work through", ["Newest first", "One species", "Come back to"], key="calib_mode",
+                horizontal=True,
+                format_func=lambda m: f"Come back to ({len(later)})" if m == "Come back to" else m,
                 help="Newest first: every unanswered clip, last night's sample first, species mixed. "
-                     "One species: work through a single species' clips.",
+                     "One species: work through a single species' clips. Come back to: clips you put aside; "
+                     "they also wait at the end of the other two lists.",
             )
             if calib_mode == "Newest first":
                 waiting = cal[cal["answer"].isna()].copy(deep=False)
@@ -5769,15 +5819,21 @@ elif page == "Data Quality":
                 # but the order doesn't change between visits.
                 waiting["_order"] = [random.Random(k).random() for k in waiting["key"]]
                 waiting = waiting.sort_values(["Date", "_order"], ascending=[False, True])
-                todo = list(waiting["key"])
+                todo = [k for k in waiting["key"] if k not in later_set] + later
                 newest = cal[cal["Date"] == cal["Date"].max()]
                 n_new_done = int(newest["answer"].notna().sum())
                 st.progress(n_new_done / len(newest),
                             text=f"{n_new_done} of {len(newest)} answered from last night's sample · "
                                  f"{len(todo):,} waiting in all")
-                cal_species = waiting["Com_Name"].iloc[0] if todo else None
+                cal_species = cal.set_index("key").loc[todo[0], "Com_Name"] if todo else None
                 sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
-                clip_heading = "**Next clip.**"
+                clip_heading = "**Next clip.**" if not todo or todo[0] not in later_set else \
+                    "**A clip you put aside.**"
+            elif calib_mode == "Come back to":
+                todo = later
+                cal_species = cal.set_index("key").loc[todo[0], "Com_Name"] if todo else None
+                sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
+                clip_heading = f"**Put aside: 1 of {len(todo)}.**"
             else:
                 cal_species = st.selectbox(
                     "Species", list(progress.index), key="calib_species",
@@ -5789,7 +5845,8 @@ elif page == "Data Quality":
                 sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
                 order = sorted(sp_cal.index)
                 random.Random(cal_species).shuffle(order)  # stable shuffle: same order on every visit
-                todo = [k for k in order if pd.isna(sp_cal.loc[k, "answer"])]
+                todo = [k for k in order if pd.isna(sp_cal.loc[k, "answer"]) and k not in later_set] \
+                    + [k for k in later if k in sp_cal.index]
                 n_done = len(sp_cal) - len(todo)
                 st.progress(n_done / len(sp_cal), text=f"{n_done} of {len(sp_cal)} clips answered for {cal_species}")
                 clip_heading = f"**Clip {n_done + 1} of {len(sp_cal)}.**"
@@ -5843,11 +5900,17 @@ elif page == "Data Quality":
                         help="Only saved with a 'No' answer. It builds a record of which species get mistaken "
                              "for which and adds comparisons above; it doesn't change the accuracy figures.",
                     )
-                    b_cols = st.columns(3)
+                    b_cols = st.columns(4)
                     for b_col, (answer, label) in zip(b_cols, CALIB_ANSWERS.items()):
                         b_col.button(label, key=f"calib_{answer}_{key}", width="stretch",
                                      on_click=save_calibration_answer,
                                      args=(key, answer, instead if answer == "no" else None))
+                    b_cols[3].button(":material/schedule: Come back to this", key=f"calib_later_{key}",
+                                     width="stretch", on_click=save_calibration_later, args=(key,),
+                                     help="Not an answer: puts the clip aside without counting it. "
+                                          "Find it under Work through → Come back to, or at the end of the list.")
+            elif calib_mode == "Come back to":
+                st.success("No clips put aside. Use Come back to this on any clip to save it for later.")
             elif cal_species is None:
                 st.success("Every clip sampled so far is answered. New ones arrive each night after 03:45.")
             else:
@@ -5855,9 +5918,9 @@ elif page == "Data Quality":
                            f"until each confidence band has 25.")
 
             last = st.session_state.get("calib_last")
-            if last and last in set(cal["key"]):
-                st.button("↩️ Undo last answer", key="calib_undo",
-                          on_click=save_calibration_answer, args=(last, None))
+            last_key = last[1] if isinstance(last, tuple) else last
+            if last_key and last_key in set(cal["key"]):
+                st.button("↩️ Undo last answer", key="calib_undo", on_click=undo_last_calibration)
 
             # ── Results so far ──
             if cal_species is not None:

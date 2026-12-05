@@ -28,7 +28,7 @@ This follows the approach of Singer et al. (2024), who showed that species-speci
 
 **Sampling.** Each night the Pi takes a random sample of the previous day's detections, stratified by species and by six score bands of width 0.05 starting at 0.70. It takes at most 2 clips per species, per band, per day, until each band holds 25. Spreading the sample over the whole score range, and over many days, means the answers describe all of a species' detections rather than only the confident ones or one morning.
 
-**Blind listening.** On Calibrate each clip is played next to a reference recording, with its score, date, time and that day's activity hidden, so they can't influence the answer. Each clip is answered *Yes*, *No* or *Can't tell*. *Can't tell* counts as not confirmed, as in Singer et al. (2024).
+**Blind listening.** On Calibrate each clip is played next to a reference recording, with its score, date, time and that day's activity hidden, so they can't influence the answer. Each clip is answered *Yes*, *No* or *Can't tell*. *Can't tell* counts as not confirmed, as in Singer et al. (2024). A clip can also be put aside with *Come back to this*; that isn't an answer, and the clip doesn't count until it is answered.
 
 **Reference recordings and similar species.** For each species, up to six reference recordings are drawn from Wikimedia Commons, one of each kind first (song, call, alarm, flight call), because birds have several quite different calls. A collapsed **Similar species to rule out** section offers comparisons, chosen per species and never per clip, so they carry no hint about any one clip:
 - **Your own notes:** species you've said its clips really were. When answering *No*, you can optionally note what it was instead.
