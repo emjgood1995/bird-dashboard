@@ -929,9 +929,13 @@ def choose_reference(sci_name, com_name, key, side=False):
     return options[pick or 0]
 
 
-def show_reference(ref, com_name, key):
-    """A reference recording with its spectrogram and credit (the column beside a garden clip)."""
-    st.caption(f"Reference {com_name}" + (f" · {ref['kind'].lower()}" if ref else ""))
+def show_reference(ref, com_name, key, link=False):
+    """A reference recording with its spectrogram and credit (the column beside a garden clip).
+
+    link: make the species name open its profile in a new tab (used on Calibrate)."""
+    name = link_species_html(com_name, new_tab=True) if link else html.escape(com_name)
+    st.caption(f"Reference {name}" + (f" · {html.escape(ref['kind'].lower())}" if ref else ""),
+               unsafe_allow_html=True)
     if not ref:
         st.caption("No reference recording found on xeno-canto or Wikimedia Commons.")
         return
@@ -4224,14 +4228,19 @@ def _species_name_pattern(names):
     return re.compile(rf"(?<![\w-])({alts})(?![\w-])")
 
 
-def link_species_html(text):
-    """Escape text for HTML, turning every species name in it into a link to its profile."""
+def link_species_html(text, new_tab=False):
+    """Escape text for HTML, turning every species name in it into a link to its profile.
+
+    new_tab: open the profile in a new browser tab, for pages like Calibrate where reloading
+    this tab would lose your place.
+    """
     text = str(text)
     names = tuple(sorted(set(species_catalog["Com_Name"].dropna().astype(str))))
     out, last = [], 0
     for m in _species_name_pattern(names).finditer(text):
         out.append(html.escape(text[last:m.start()]))
-        out.append(f'<a class="sp-link" href="{html.escape(species_href(m[0]))}" target="_self">'
+        target = 'target="_blank" rel="noopener"' if new_tab else 'target="_self"'
+        out.append(f'<a class="sp-link" href="{html.escape(species_href(m[0]))}" {target}>'
                    f'{html.escape(m[0])}</a>')
         last = m.end()
     out.append(html.escape(text[last:]))
@@ -6084,7 +6093,8 @@ elif page == "Data Quality":
                 key = todo[0]
                 sci = sp_cal.loc[key, "Sci_Name"]
                 with st.container(border=True):
-                    st.markdown(f"{clip_heading} Is this a **{cal_species}**?")
+                    st.markdown(f"{clip_heading} Is this a **{link_species_html(cal_species, new_tab=True)}**?",
+                                unsafe_allow_html=True)
                     # Pickers in a narrow column to the right, so nothing sits empty above the garden clip.
                     g_col, r_col, pick_col = st.columns([2, 2, 1.1], gap="medium")
                     with pick_col:
@@ -6097,19 +6107,20 @@ elif page == "Data Quality":
                         except Exception:
                             st.caption("Couldn't draw a spectrogram for this recording.")
                     with r_col:
-                        show_reference(cal_ref, cal_species, key=f"cal_{key}")
+                        show_reference(cal_ref, cal_species, key=f"cal_{key}", link=True)
 
                     # Similar species, collapsed so the main reference is heard first (limits
                     # priming). Chosen per species, never per clip, so they hint at nothing.
                     alts = comparison_species(cal_species, sci, cal)
                     with st.expander("Similar species to rule out", expanded=False):
                         if not alts:
-                            st.caption(f"No relatives of the {cal_species} (same genus or family) have been "
-                                       "recorded here yet. Species you say its clips really were will appear here too.")
+                            st.caption(f"No relatives of the {link_species_html(cal_species, new_tab=True)} (same genus "
+                                       "or family) have been recorded here yet. Species you say its clips really were "
+                                       "will appear here too.", unsafe_allow_html=True)
                         else:
-                            st.caption(f"The same for every {cal_species} clip: species you've said its clips really "
-                                       "were, and relatives recorded at this site (same genus, then same family). "
-                                       "Open only if unsure.")
+                            st.caption(f"The same for every {link_species_html(cal_species, new_tab=True)} clip: species "
+                                       "you've said its clips really were, and relatives recorded at this site (same "
+                                       "genus, then same family). Open only if unsure.", unsafe_allow_html=True)
                             alt_labels = [f"{a['com']} ({a['why']})" for a in alts]
                             a_l, a_r = st.columns(2, gap="medium")
                             with a_l:
@@ -6119,7 +6130,7 @@ elif page == "Data Quality":
                                 alt = alts[alt_labels.index(alt_pick)]
                                 alt_ref = choose_reference(alt["sci"], alt["com"], key="calaltref")
                             with a_r:
-                                show_reference(alt_ref, alt["com"], key=f"calalt_{key}")
+                                show_reference(alt_ref, alt["com"], key=f"calalt_{key}", link=True)
 
                     instead_options = [""] + sorted(c for c in site_species() if c != cal_species) \
                         + NOT_A_LISTED_SPECIES
@@ -6382,7 +6393,7 @@ elif page == "Data Quality":
                         except Exception:
                             st.caption("Couldn't draw a spectrogram for this recording.")
                     with r_col:
-                        show_reference(oneoff_ref, row["Com_Name"], key=f"oneoff_{row['key']}")
+                        show_reference(oneoff_ref, row["Com_Name"], key=f"oneoff_{row['key']}", link=True)
         st.divider()
 
         # ── Confidence Distribution ──
