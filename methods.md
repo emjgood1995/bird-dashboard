@@ -164,6 +164,14 @@ The **NMDS** map places species with similar timing near each other.
 
 Garden and reference spectrograms always share the same time and frequency scales, so they can be compared directly.
 
+**Seasonality** on each profile shows two strips of twelve months:
+- **Across the UK:** records of the species from GBIF (GBIF.org occurrence data), restricted to Great Britain and Northern Ireland (country code GB), human observations, 2005–2025. Each month's count is divided by the count of *all* UK bird records that month, then scaled so the species' peak month is darkest. Dividing by all bird records corrects for recorder effort: far more people go birding in spring than in November, which would otherwise make every species look commoner in spring. Species with fewer than 100 UK records are not shown, because the pattern would be noise.
+- **In your garden:** this site's detections in each month divided by the number of days recorded that month, again scaled to the peak month. Months with no recordings are hatched rather than shown as empty.
+
+The months shown are taken from the data, never set by hand.
+
+**Distribution** is GBIF's map of UK record density, in hexagons, over all years. It shows where people have recorded the species, so well-watched areas look denser than remote ones; it is not a population estimate. Only the species' GBIF identifier is sent, never this site's location. The base map is GBIF's own (OpenMapTiles, from OpenStreetMap).
+
 **Diet** is each species' trophic niche from **AVONET** (Tobias et al. 2022), using its own categories:
 - *Invertivore*, *Granivore*, *Frugivore*, *Nectarivore* and *Herbivore*: at least 60% of food from that source. AVONET's land and water herbivores are combined here.
 - *Aquatic predator*: animals taken from water, whether fish or invertebrates.
@@ -208,6 +216,7 @@ The exact numerical thresholds for each criterion are set out in Stanbury et al.
 - Clarke, K. R. (1993). Non-parametric multivariate analyses of changes in community structure. *Australian Journal of Ecology* 18(1), 117–143. [doi:10.1111/j.1442-9993.1993.tb00438.x](https://doi.org/10.1111/j.1442-9993.1993.tb00438.x)
 - Colwell, R. K. & Coddington, J. A. (1994). Estimating terrestrial biodiversity through extrapolation. *Philosophical Transactions of the Royal Society of London B* 345(1311), 101–118. [doi:10.1098/rstb.1994.0091](https://doi.org/10.1098/rstb.1994.0091)
 - Efron, B. & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. New York: Chapman & Hall.
+- GBIF.org (2026). GBIF occurrence search and maps API: UK bird records, accessed live and cached for 30 days. [gbif.org](https://www.gbif.org/)
 - GBIF Secretariat (2023). GBIF Backbone Taxonomy. Checklist dataset. [doi:10.15468/39omei](https://doi.org/10.15468/39omei)
 - Hersbach, H. et al. (2020). The ERA5 global reanalysis. *Quarterly Journal of the Royal Meteorological Society* 146(730), 1999–2049. [doi:10.1002/qj.3803](https://doi.org/10.1002/qj.3803)
 - Kahl, S., Wood, C. M., Eibl, M. & Klinck, H. (2021). BirdNET: a deep learning solution for avian diversity monitoring. *Ecological Informatics* 61, 101236. [doi:10.1016/j.ecoinf.2021.101236](https://doi.org/10.1016/j.ecoinf.2021.101236)

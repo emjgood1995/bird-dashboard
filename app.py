@@ -238,7 +238,7 @@ st.markdown("""
 
   /* Page view switchers (page_tabs helper): styled as a full-width tab bar */
   /* The invisible scroll-to-top script frame shouldn't take up any space. */
-  [data-testid="stElementContainer"]:has(iframe[data-testid="stIFrame"]) { display: none !important; }
+  [class*="st-key-scrolltop_"], [data-testid="stLayoutWrapper"]:has(> [class*="st-key-scrolltop_"]) { display: none !important; }
   /* Species names in text link to their profile: same colour as the text, dotted underline. */
   .stApp a.sp-link, .stApp a.sp-link:visited {
     color: inherit !important;
@@ -1553,6 +1553,102 @@ def species_families(sci_names):
         return {name: fam for name, fam in pool.map(lookup, sci_names) if fam}
 
 
+GBIF_YEARS = "2005,2025"  # recent records only, so old atlas-era patterns don't dominate
+
+
+@st.cache_data(ttl=30 * 86400, show_spinner=False)
+def gbif_taxon_key(sci_name):
+    """GBIF backbone key for a Latin name, or None. Only the species name is sent."""
+    try:
+        r = requests.get("https://api.gbif.org/v1/species/match", headers=WIKI_HEADERS, timeout=(3, 8),
+                         params={"name": sci_name, "class": "Aves", "strict": "true"})
+        d = r.json()
+        return d.get("speciesKey") or d.get("usageKey")
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=30 * 86400, show_spinner=False)
+def gbif_uk_months(taxon_key):
+    """UK (country=GB) human-observation records of a taxon in each month, 2005-2025.
+
+    Returns a list of 12 counts (Jan..Dec), or None if GBIF can't be reached.
+    """
+    try:
+        r = requests.get("https://api.gbif.org/v1/occurrence/search", headers=WIKI_HEADERS, timeout=(3, 10),
+                         params={"taxonKey": taxon_key, "country": "GB", "limit": 0, "facet": "month",
+                                 "facetLimit": 12, "year": GBIF_YEARS, "basisOfRecord": "HUMAN_OBSERVATION"})
+        counts = {int(c["name"]): c["count"] for c in r.json()["facets"][0]["counts"]} if r.ok else None
+    except Exception:
+        return None
+    if counts is None:
+        return None
+    return [counts.get(m, 0) for m in range(1, 13)]
+
+
+GBIF_AVES_KEY = 212  # class Aves: all bird records, the recorder-effort baseline
+GBIF_MIN_RECORDS = 100
+
+
+def uk_seasonality(sci_name):
+    """Each month's share of all UK bird records that are this species, scaled so the peak is 1.
+
+    Dividing by all bird records corrects for recorder effort (more people go birding in
+    spring than in November). Returns (index list, total records) or (None, total) when
+    there are too few records, or (None, None) if GBIF is unavailable.
+    """
+    key = gbif_taxon_key(sci_name)
+    if not key:
+        return None, None
+    sp, aves = gbif_uk_months(key), gbif_uk_months(GBIF_AVES_KEY)
+    if sp is None or aves is None:
+        return None, None
+    total = sum(sp)
+    if total < GBIF_MIN_RECORDS:
+        return None, total
+    rate = [s / a if a else 0 for s, a in zip(sp, aves)]
+    peak = max(rate) or 1
+    return [x / peak for x in rate], total
+
+
+def seasonality_strip(values, notes):
+    """A row of 12 month cells shaded light->dark teal by value (0..1); None = no data."""
+    cells = []
+    for i, (v, note) in enumerate(zip(values, notes)):
+        month = datetime.date(2000, i + 1, 1).strftime("%B")
+        if v is None:
+            bg, fg = "repeating-linear-gradient(45deg,#EDE6D8 0 4px,#F5F0E6 4px 8px)", "#7d7b72"
+        else:
+            # Interpolate from a pale tint to the theme teal.
+            lo, hi = (0xEA, 0xF2, 0xF3), (0x1F, 0x5C, 0x67)
+            rgb = tuple(round(l + (h - l) * v) for l, h in zip(lo, hi))
+            bg = "#%02x%02x%02x" % rgb
+            fg = text_on(bg)
+        cells.append(
+            f'<div title="{html.escape(month)}: {html.escape(note)}" style="flex:1;background:{bg};'
+            f'color:{fg};text-align:center;padding:7px 0;border-radius:4px;font-size:0.8rem;'
+            f'font-weight:600">{month[0]}</div>'
+        )
+    return f'<div style="display:flex;gap:2px;margin:2px 0 4px">{"".join(cells)}</div>'
+
+
+def gbif_distribution_map(taxon_key, height=420):
+    """Leaflet map of GBIF's UK record density (hex bins) for one taxon. Only the taxon key is sent."""
+    tiles = ("https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?srs=EPSG:3857"
+             f"&taxonKey={int(taxon_key)}&country=GB&bin=hex&hexPerTile=37&style=classic-noborder.poly")
+    st.iframe(f"""
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>html,body,#m{{margin:0;height:100%;background:#F5F0E6}}</style>
+<div id="m"></div>
+<script>
+  const map = L.map('m', {{scrollWheelZoom: false, maxZoom: 10, minZoom: 4}}).setView([54.6, -3.2], 5);
+  L.tileLayer('https://tile.gbif.org/3857/omt/{{z}}/{{x}}/{{y}}@1x.png?style=gbif-light', {{
+    attribution: '&copy; OpenMapTiles &copy; OpenStreetMap contributors', maxZoom: 10}}).addTo(map);
+  L.tileLayer('{tiles}', {{opacity: 0.8, maxZoom: 10, attribution: 'Records: GBIF'}}).addTo(map);
+</script>""", height=height)
+
+
 @st.cache_data(max_entries=2, show_spinner=False)
 def species_detection_counts(db_path, db_mtime_ns, db_size):
     with sqlite_connection(db_path) as conn:
@@ -2084,8 +2180,9 @@ def scroll_to_top_on_change(name, value):
     # A fresh number each time, so Streamlit draws a new frame and the script runs again.
     n = st.session_state["_scroll_nonce"] = st.session_state.get("_scroll_nonce", 0) + 1
     # Fixed script written here, never user input, so st.iframe's same-origin access is safe.
-    st.iframe(f"<script>/* {n} */ const m = window.parent.document.querySelector('[data-testid=\"stMain\"]');"
-              "if (m) m.scrollTo({top: 0});</script>", height=1)
+    with st.container(key=f"scrolltop_{name}"):
+        st.iframe(f"<script>/* {n} */ const m = window.parent.document.querySelector('[data-testid=\"stMain\"]');"
+                  "if (m) m.scrollTo({top: 0});</script>", height=1)
 
 
 def page_tabs(name, views):
@@ -6387,6 +6484,43 @@ elif page in ("Species", "Community"):
                                   hovertemplate="Week of %{x|%d %b %Y} — %{y}<extra></extra>")
                 fig.update_layout(height=300, bargap=0.1)
                 st.plotly_chart(style_fig(fig), width="stretch")
+
+            # ── Seasonality: UK-wide (GBIF) beside this garden ──
+            st.markdown("**Through the year**")
+            uk_vals, uk_total = uk_seasonality(se_sci)
+            st.caption("Across the UK (GBIF records)")
+            if uk_vals is not None:
+                st.markdown(seasonality_strip(
+                    uk_vals, [f"{v:.0%} of its peak month, relative to all UK bird records" for v in uk_vals]),
+                    unsafe_allow_html=True)
+            elif uk_total is not None:
+                st.caption(f"Too few UK records on GBIF to show a pattern ({uk_total:,} since 2005).")
+            else:
+                st.caption("Couldn't reach GBIF just now.")
+            # Garden: detections per recording day in each month, so months with less
+            # recording don't look quieter. Months with no recording are hatched.
+            rec_days = sp_all.groupby(sp_all["timestamp"].dt.month)["date"].nunique()
+            sp_by_month = sp_df.groupby(sp_df["timestamp"].dt.month).size()
+            garden_rate = {m: sp_by_month.get(m, 0) / rec_days[m] for m in rec_days.index}
+            g_peak = max(garden_rate.values(), default=0) or 1
+            g_vals = [garden_rate[m] / g_peak if m in garden_rate else None for m in range(1, 13)]
+            g_notes = [f"{garden_rate[m]:.1f} detections per day recorded" if m in garden_rate
+                       else "no recordings in this month" for m in range(1, 13)]
+            st.caption("In your garden")
+            st.markdown(seasonality_strip(g_vals, g_notes), unsafe_allow_html=True)
+            st.caption("Darker means a bigger share of the year's activity. UK strip: each month's share of all "
+                       f"UK bird records on GBIF ({GBIF_YEARS.replace(',', '–')}) that are this species, which "
+                       "evens out the seasons when more people go birding. Garden strip: detections per day "
+                       "recorded, in the selected period. Hatched months have no recordings.")
+
+            st.subheader(f"Where the {se_com} is found")
+            taxon_key = gbif_taxon_key(se_sci)
+            if taxon_key:
+                gbif_distribution_map(taxon_key)
+                st.caption(f"Density of UK records on [GBIF](https://www.gbif.org/species/{int(taxon_key)}), "
+                           "all years. Shows where people have recorded it, so busy birding areas look denser.")
+            else:
+                st.caption("Couldn't find this species on GBIF just now.")
 
         elif sp_view == "All species":
             summary = (
