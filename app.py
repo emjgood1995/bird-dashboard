@@ -846,10 +846,20 @@ def fetch_xc_audios(sci_name: str, com_name: str = "", per_kind: int = 10, _key:
     The sound type ("song", "call", "alarm call", "flight call") is the recordist's own label.
     Only the species name and the app's key are sent.
     """
-    base = f'sp:"{sci_name.lower()}" q:">C" len:"<120"'
-    recs = _xc_search(f'{base} cnt:"united kingdom"', _key)
-    if len(recs) < 2 * per_kind:
-        recs += _xc_search(f"{base} area:europe", _key)
+    def search(name):
+        base = f'sp:"{name.lower()}" q:">C" len:"<120"'
+        found = _xc_search(f'{base} cnt:"united kingdom"', _key)
+        if len(found) < 2 * per_kind:
+            found += _xc_search(f"{base} area:europe", _key)
+        return found
+
+    recs = search(sci_name)
+    if not recs:
+        # BirdNET follows eBird's taxonomy and xeno-canto the IOC's, so a few species are filed
+        # under different Latin names (Corvus vs Coloeus monedula). Retry with GBIF's accepted name.
+        accepted = gbif_accepted_name(sci_name)
+        if accepted and accepted.lower() != sci_name.lower():
+            recs = search(accepted)
     found, seen_ids = [], set()
     for r in recs:
         if r.get("id") in seen_ids or r.get("status", "identified") != "identified" or not r.get("file"):
@@ -1667,6 +1677,17 @@ def species_families(sci_names):
 
 
 GBIF_YEARS = "2005,2025"  # recent records only, so old atlas-era patterns don't dominate
+
+
+@st.cache_data(ttl=30 * 86400, show_spinner=False)
+def gbif_accepted_name(sci_name):
+    """The accepted species name in GBIF's backbone for a Latin name (resolving synonyms), or None."""
+    try:
+        r = requests.get("https://api.gbif.org/v1/species/match", headers=WIKI_HEADERS, timeout=(3, 8),
+                         params={"name": sci_name, "class": "Aves"})
+        return r.json().get("species")
+    except Exception:
+        return None
 
 
 @st.cache_data(ttl=30 * 86400, show_spinner=False)
