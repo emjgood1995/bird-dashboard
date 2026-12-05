@@ -837,43 +837,44 @@ def _xc_search(query, key):
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def fetch_xc_audios(sci_name: str, com_name: str = "", limit: int = 6, _key: str = ""):
-    """Up to `limit` reference recordings of a species from xeno-canto, in the same form as
-    fetch_bird_audios. UK recordings first (quality A or B, under two minutes), topped up from
-    the rest of Europe if the UK has too few. [] if none; raises on a network or API error,
-    so failures aren't cached. The key is left out of the cache key (leading underscore).
+def fetch_xc_audios(sci_name: str, com_name: str = "", per_kind: int = 10, _key: str = ""):
+    """Reference recordings of a species from xeno-canto, up to `per_kind` of each sound type,
+    in the same form as fetch_bird_audios. UK recordings first (quality A or B, under two
+    minutes), topped up from the rest of Europe if the UK has few. [] if none; raises on a
+    network or API error, so failures aren't cached. The key is left out of the cache key.
 
     The sound type ("song", "call", "alarm call", "flight call") is the recordist's own label.
     Only the species name and the app's key are sent.
     """
     base = f'sp:"{sci_name.lower()}" q:">C" len:"<120"'
     recs = _xc_search(f'{base} cnt:"united kingdom"', _key)
-    if len(recs) < limit:
+    if len(recs) < 2 * per_kind:
         recs += _xc_search(f"{base} area:europe", _key)
     found, seen_ids = [], set()
     for r in recs:
         if r.get("id") in seen_ids or r.get("status", "identified") != "identified" or not r.get("file"):
             continue
         seen_ids.add(r.get("id"))
+        place = ", ".join(x for x in (r.get("loc", "").split(",")[0].strip(), r.get("cnt", "")) if x)
         found.append({
             "file": r["file"], "page": r.get("url", ""), "title": f"XC{r.get('id')}",
             "format": "audio/mpeg",
             "kind": _reference_kind(r.get("type", ""), ""),
             "credit": (r.get("rec") or "")[:60], "licence": _licence_label(r.get("lic")),
             "source": "xeno-canto", "place": r.get("cnt", ""),
+            "label": " · ".join(x for x in (place, f"quality {r.get('q')}", r.get("length", ""),
+                                            (r.get("rec") or "")[:30]) if x),
             # Cleaner first: UK, best quality, no other species named in the background.
             "_rank": (r.get("cnt", "").lower() != "united kingdom", XC_QUALITY_RANK.get(r.get("q"), 2),
                       len(r.get("also") or [])),
         })
     found.sort(key=lambda x: x["_rank"])
-    chosen, seen = [], set()
-    for item in found:  # one of each kind first, then the best of the rest
-        if item["kind"] not in seen:
-            chosen.append(item)
-            seen.add(item["kind"])
-    chosen += [item for item in found if item not in chosen]
-    chosen = [{k: v for k, v in item.items() if k != "_rank"} for item in chosen[:limit]]
-    return sorted(chosen, key=lambda r: REFERENCE_KINDS.index(r["kind"]))
+    chosen, per = [], {}
+    for item in found:
+        if per.get(item["kind"], 0) < per_kind:
+            per[item["kind"]] = per.get(item["kind"], 0) + 1
+            chosen.append({k: v for k, v in item.items() if k != "_rank"})
+    return sorted(chosen, key=lambda r: REFERENCE_KINDS.index(r["kind"]))  # stable: best first within a kind
 
 
 def reference_recordings(sci_name, com_name):
@@ -885,7 +886,7 @@ def reference_recordings(sci_name, com_name):
             refs = fetch_xc_audios(sci_name, com_name, _key=key)
         except Exception:
             refs = []
-    return refs or fetch_bird_audios(sci_name, com_name)
+    return refs or fetch_bird_audios(sci_name, com_name, limit=30)
 
 
 def choose_reference(sci_name, com_name, key):
@@ -897,19 +898,27 @@ def choose_reference(sci_name, com_name, key):
     refs = reference_recordings(sci_name, com_name)
     if not refs:
         return None
-    counts, labels = {}, []
-    for r in refs:
-        counts[r["kind"]] = counts.get(r["kind"], 0) + 1
-        labels.append(r["kind"] if counts[r["kind"]] == 1 else f"{r['kind']} {counts[r['kind']]}")
-    pick = labels[0]
-    if len(refs) > 1:
-        pick = st.segmented_control(
-            "Reference recording", labels, default=labels[0], key=f"{key}_{sci_name}",
-            help="Birds have several quite different calls, so compare against more than one recording. "
-                 "Labels are the recordist's own (xeno-canto) or come from the file's description "
-                 "(Wikimedia Commons).",
-        ) or labels[0]
-    return refs[labels.index(pick)]
+    kinds = list(dict.fromkeys(r["kind"] for r in refs))  # already in REFERENCE_KINDS order
+    kind = kinds[0]
+    if len(kinds) > 1:
+        kind = st.segmented_control(
+            "Reference: type of sound", kinds, default=kinds[0], key=f"{key}_{sci_name}_kind",
+            format_func=lambda k: "Other" if k == "Recording" else k,
+            help="Birds have several quite different sounds, so compare like with like. Types are the "
+                 "recordist's own (xeno-canto) or come from the file's description (Wikimedia Commons).",
+        ) or kinds[0]
+    options = [r for r in refs if r["kind"] == kind][:10]
+    if len(options) == 1:
+        return options[0]
+    pick = st.selectbox(
+        "Recording", range(len(options)), key=f"{key}_{sci_name}_{kind}",
+        format_func=lambda i: f"{i + 1}. " + (options[i].get("label")
+                                               or " · ".join(x for x in (options[i]["title"][:45],
+                                                                         options[i]["credit"][:30]) if x)),
+        help="Best first: UK recordings, then quality A before B, then those with fewest other "
+             "species in the background.",
+    )
+    return options[pick or 0]
 
 
 def show_reference(ref, com_name, key):
