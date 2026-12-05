@@ -858,7 +858,8 @@ def fetch_xc_audios(sci_name: str, com_name: str = "", per_kind: int = 10, _key:
         place = ", ".join(x for x in (r.get("loc", "").split(",")[0].strip(), r.get("cnt", "")) if x)
         found.append({
             "file": r["file"], "page": r.get("url", ""), "title": f"XC{r.get('id')}",
-            "format": "audio/mpeg",
+            "format": {"wav": "audio/wav", "ogg": "audio/ogg", "flac": "audio/flac"}.get(
+                (r.get("file-name") or "").rsplit(".", 1)[-1].lower(), "audio/mpeg"),
             "kind": _reference_kind(r.get("type", ""), ""),
             "credit": (r.get("rec") or "")[:60], "licence": _licence_label(r.get("lic")),
             "source": "xeno-canto", "place": r.get("cnt", ""),
@@ -1435,9 +1436,10 @@ def clip_spectrogram(key):
 def _reference_spectrogram(url):
     resp = requests.get(url, headers=WIKI_HEADERS, timeout=(3, 10), stream=True)
     resp.raise_for_status()
-    raw = resp.raw.read(SPEC_MAX_BYTES + 1, decode_content=True)
-    if len(raw) > SPEC_MAX_BYTES:
-        raise ValueError("reference recording too large")
+    # Only the first SPEC_MAX_SECONDS are drawn, so a large file (some xeno-canto uploads are
+    # 15+ MB WAVs) is cut off after SPEC_MAX_BYTES; MP3, OGG and WAV all decode from a truncated start.
+    raw = resp.raw.read(SPEC_MAX_BYTES, decode_content=True)
+    resp.close()
     return spectrogram_from_audio(raw)
 
 
