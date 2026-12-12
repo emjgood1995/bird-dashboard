@@ -162,7 +162,8 @@ def main():
                        and abs(row[f"{prefix} {k.upper()}"]) != float("inf") else None) for k in ("lcl", "ucl")}
             trends.append({"from": start, "to": end, "change": int(row[f"{prefix} change"]), **lim,
                            "clear": bool(int(row[f"{prefix} stat_sig"]))})
-        species[sci] = {"bbs_name": row["English_name"], "squares": int(row["all-year sample"]),
+        species[sci] = {"bbs_name": row["English_name"], "code": row["species_code"],
+                        "squares": int(row["all-year sample"]),
                         "matched_by": how, "trends": trends}
         series = yearly(row["species_code"]) if yearly else None
         if series and agrees(series, trends):

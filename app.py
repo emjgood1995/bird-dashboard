@@ -4,6 +4,7 @@ import random
 import sqlite3
 import datetime
 import hashlib
+import gzip
 import html
 import pathlib
 import functools
@@ -1888,6 +1889,181 @@ def gbif_distribution_map(taxon_key, height=420):
   L.tileLayer('https://tile.gbif.org/3857/omt/{{z}}/{{x}}/{{y}}@1x.png?style=gbif-light', {{
     attribution: '&copy; OpenMapTiles &copy; OpenStreetMap contributors', maxZoom: 10}}).addTo(map);
   L.tileLayer('{tiles}', {{opacity: 0.8, maxZoom: 10, attribution: 'Records: GBIF'}}).addTo(map);
+</script>""", height=height)
+
+
+# Survey map: per-species Breeding Bird Survey counts by site and year, built by
+# scripts/build_bbs_maps.py. The browser bins sites into hexagons on GBIF's own grid.
+BBS_MAPS_DIR = APP_DIR / "bbs_maps"
+BBS_MAP_CAPTION = (
+    "Birds counted per surveyed 1 km square in each hexagon, over three years, from the BTO/JNCC/RSPB "
+    "Breeding Bird Survey's spring counts. Grey: squares surveyed but none counted; blank: no squares "
+    "surveyed. The colour classes stay the same every year, so years can be compared. Hexagons are on "
+    "GBIF's grid, about 20 km across (40 km zoomed out); each holds only a few survey squares, so single "
+    "hexagons are noisy: look for broad patterns. Press ▶ to play through the years.")
+
+
+def bbs_map_file(code):
+    return BBS_MAPS_DIR / f"{re.sub(r'[^A-Za-z0-9]', '_', str(code))}.json.gz"
+
+
+@st.cache_data(max_entries=4, show_spinner=False)
+def _bbs_map_json(path, mtime_ns, size):
+    """The file's JSON as text, ready to drop into the map's page."""
+    return gzip.decompress(pathlib.Path(path).read_bytes()).decode()
+
+
+def bbs_survey_map(code, com, height=470):
+    """Breeding Bird Survey counts in GBIF-style hexagons, with a year slider and play button.
+
+    Hexagons follow GBIF's density-map grid exactly (flat-topped, 38 columns per 4,096-unit Web
+    Mercator tile, one worldwide lattice per zoom), so they line up with the GBIF map. Each shows
+    birds counted per surveyed square over a three-year window; the colour classes are fixed per
+    species across all years, so years can be compared.
+    """
+    sites = _bbs_map_json(*file_cache_signature(BBS_MAPS_DIR / "sites.json.gz"))
+    counts = _bbs_map_json(*file_cache_signature(bbs_map_file(code)))
+    st.iframe(f"""
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html,body{{margin:0;height:100%;background:#F5F0E6;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1E2A2B}}
+  #m{{height:calc(100% - 52px)}}
+  #bar{{display:flex;align-items:center;gap:12px;height:52px;padding:0 6px}}
+  #play{{border:1px solid rgba(30,42,43,.25);background:#FFFDF8;border-radius:8px;width:38px;height:32px;cursor:pointer;font-size:15px;color:#1E2A2B}}
+  #yr{{flex:1;accent-color:#2E7D8C}}
+  #lab{{min-width:78px;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}}
+  .lg{{background:rgba(255,253,248,.92);padding:7px 9px;border-radius:8px;font-size:12px;line-height:18px;box-shadow:0 1px 3px rgba(0,0,0,.15)}}
+  .lg i{{display:inline-block;width:14px;height:11px;margin-right:6px;vertical-align:-1px;opacity:.85}}
+</style>
+<div id="m"></div>
+<div id="bar"><button id="play" title="Play through the years">▶</button>
+  <input id="yr" type="range" aria-label="Years"><span id="lab"></span></div>
+<script>
+const S = {sites}, C = {counts};
+const YEARS = S.years, NY = YEARS.length, SITES = S.sites;
+const cnt = new Map(); let k = 0;
+for (let i = 0; i < C.key.length; i++) {{ k += C.key[i]; cnt.set(k, C.count[i]); }}
+const COLORS = ["#ffffb2", "#fecc5c", "#fd8d3c", "#f03b20", "#bd0026"], NONE = "#8f9a99";
+const E = 4096, DX = E / 38, R = DX / 1.5, H = R * Math.sqrt(3);
+function proj(lat, lon, z) {{
+  const s = E * 2 ** z, r = lat * Math.PI / 180;
+  return [(lon + 180) / 360 * s, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * s];
+}}
+function unproj(x, y, z) {{
+  const s = E * 2 ** z, n = Math.PI - 2 * Math.PI * y / s;
+  return [180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))), x / s * 360 - 180];
+}}
+function hexOf(x, y) {{  // nearest lattice centre = the hexagon containing the point
+  let best = null, bd = Infinity;
+  for (let K = Math.round(x / DX) - 1; K <= Math.round(x / DX) + 1; K++) {{
+    const sh = (K & 1) ? 0.5 : 0, J = Math.round(y / H - sh), cx = K * DX, cy = (J + sh) * H;
+    const d = (cx - x) ** 2 + (cy - y) ** 2;
+    if (d < bd) {{ bd = d; best = [K, J, cx, cy]; }}
+  }}
+  return best;
+}}
+// Three-year windows centred on each year from the second to the second-last.
+const FRAMES = []; for (let c = 1; c < NY - 1; c++) FRAMES.push(c);
+const grids = {{}};
+function grid(z) {{
+  if (grids[z]) return grids[z];
+  const cells = new Map(), siteCell = new Int32Array(SITES.length);
+  SITES.forEach((s, i) => {{
+    const [x, y] = proj(s[0], s[1], z), [K, J, cx, cy] = hexOf(x, y), id = K + "," + J;
+    if (!cells.has(id)) cells.set(id, {{cx, cy, idx: cells.size}});
+    siteCell[i] = cells.get(id).idx;
+  }});
+  const n = cells.size, eff = new Float64Array(n * NY), tot = new Float64Array(n * NY);
+  SITES.forEach((s, i) => {{
+    for (let y = 0; y < NY; y++) if (s[2] & (1 << y)) {{
+      eff[siteCell[i] * NY + y] += (s[3] & (1 << y)) ? 2 : 1;
+      tot[siteCell[i] * NY + y] += cnt.get(i * NY + y) || 0;
+    }}
+  }});
+  const val = FRAMES.map(c => {{
+    const v = new Float64Array(n).fill(NaN), sq = new Float64Array(n);
+    for (let h = 0; h < n; h++) {{
+      let e = 0, t = 0;
+      for (let y = c - 1; y <= c + 1; y++) {{ e += eff[h * NY + y]; t += tot[h * NY + y]; }}
+      if (e > 0) v[h] = t / e; sq[h] = e;
+    }}
+    return {{v, sq}};
+  }});
+  const nz = []; val.forEach(f => f.v.forEach(x => {{ if (x > 0) nz.push(x); }}));
+  nz.sort((a, b) => a - b);
+  const q = p => nz.length ? nz[Math.min(nz.length - 1, Math.floor(p * nz.length))] : 0;
+  const breaks = [q(0.2), q(0.4), q(0.6), q(0.8)];
+  const polys = [...cells.values()].map(c => {{
+    const pts = [[R, 0], [R / 2, H / 2], [-R / 2, H / 2], [-R, 0], [-R / 2, -H / 2], [R / 2, -H / 2]]
+      .map(([dx, dy]) => unproj(c.cx + dx, c.cy + dy, z));
+    return L.polygon(pts, {{renderer, weight: 0, fillOpacity: 0, interactive: false}});
+  }});
+  const ids = new Map([...cells.entries()].map(([id, c]) => [id, c.idx]));
+  return grids[z] = {{val, breaks, polys, ids}};
+}}
+const map = L.map('m', {{scrollWheelZoom: false, maxZoom: 8, minZoom: 4}}).setView([54.6, -3.2], 5);
+const renderer = L.canvas({{padding: 0.3}});
+L.tileLayer('https://tile.gbif.org/3857/omt/{{z}}/{{x}}/{{y}}@1x.png?style=gbif-light', {{
+  attribution: '&copy; OpenMapTiles &copy; OpenStreetMap contributors · Survey: BTO/JNCC/RSPB BBS', maxZoom: 8}}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+const fmt = v => v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2);
+const legend = L.control({{position: 'bottomright'}});
+legend.onAdd = () => {{ const d = L.DomUtil.create('div', 'lg'); d.id = 'lg'; return d; }};
+legend.addTo(map);
+let shownZ = null, frame = FRAMES.length - 1;
+function gridZoom() {{ return Math.max(4, Math.min(5, map.getZoom())); }}
+function colour(v, b) {{ let i = 0; while (i < 4 && v > b[i]) i++; return COLORS[i]; }}
+function draw() {{
+  const z = gridZoom(), g = grid(z), f = g.val[frame];
+  if (shownZ !== z) {{
+    layer.clearLayers(); g.polys.forEach(p => layer.addLayer(p)); shownZ = z;
+    const b = g.breaks, lo = [0].concat(b), hi = b.concat([null]);
+    document.getElementById('lg').innerHTML = '<b>Birds per surveyed square</b><br>' +
+      COLORS.map((c, i) => '<i style="background:' + c + '"></i>' + (hi[i] === null ? 'over ' + fmt(lo[i])
+        : (i === 0 ? 'up to ' : fmt(lo[i]) + '–') + fmt(hi[i]))).reverse().join('<br>') +
+      '<br><i style="background:' + NONE + ';opacity:.45"></i>none counted';
+  }}
+  g.polys.forEach((p, h) => {{
+    const v = f.v[h];
+    if (isNaN(v)) p.setStyle({{fillOpacity: 0}});
+    else p.setStyle(v > 0 ? {{fillColor: colour(v, g.breaks), fillOpacity: 0.8}} : {{fillColor: NONE, fillOpacity: 0.3}});
+  }});
+  const c = FRAMES[frame];
+  document.getElementById('lab').textContent = YEARS[c - 1] + '–' + String(YEARS[c + 1]).slice(2);
+  if (lastLL) showTip(lastLL);
+}}
+const tip = L.tooltip({{direction: 'top', offset: [0, -6]}});
+function showTip(latlng) {{
+  const g = grids[shownZ]; if (!g || !latlng) return;
+  const [x, y] = proj(latlng.lat, latlng.lng, shownZ), [K, J] = hexOf(x, y), h = g.ids.get(K + ',' + J);
+  const f = g.val[frame], v = h === undefined ? NaN : f.v[h];
+  if (isNaN(v)) {{ map.closeTooltip(tip); return; }}
+  const c = FRAMES[frame], sq = f.sq[h];
+  tip.setLatLng(latlng).setContent('<b>' + YEARS[c - 1] + '–' + YEARS[c + 1] + '</b><br>' +
+    (v > 0 ? fmt(v) + ' birds per surveyed square' : 'Surveyed, none counted') + '<br>' +
+    sq + ' square-year' + (sq === 1 ? '' : 's') + ' surveyed');
+  if (!map.hasLayer(tip)) tip.addTo(map);
+}}
+let lastLL = null;
+map.on('mousemove', e => {{ lastLL = e.latlng; showTip(lastLL); }});
+map.on('mouseout', () => {{ lastLL = null; map.closeTooltip(tip); }});
+const yr = document.getElementById('yr');
+yr.min = 0; yr.max = FRAMES.length - 1; yr.value = frame;
+yr.oninput = () => {{ frame = +yr.value; draw(); }};
+let timer = null;
+document.getElementById('play').onclick = function () {{
+  if (timer) {{ clearInterval(timer); timer = null; this.textContent = '▶'; return; }}
+  if (frame === FRAMES.length - 1) frame = 0;
+  this.textContent = '❚❚';
+  timer = setInterval(() => {{
+    yr.value = frame; draw();
+    if (frame >= FRAMES.length - 1) {{ clearInterval(timer); timer = null; document.getElementById('play').textContent = '▶'; }}
+    else frame++;
+  }}, 650);
+}};
+map.on('zoomend', draw);
+draw();
 </script>""", height=height)
 
 
@@ -6633,6 +6809,7 @@ elif page in ("Species", "Community"):
             sp_view = page_tabs("species", {
                 "All species": (":material/list:", "Every species recorded; click one to open it"),
                 "One species": (":material/flutter_dash:", "Profile, facts and when it's about"),
+                "UK survey map": (":material/map:", "Where each species is counted across the UK, 1994–2024"),
             })
         else:
             sp_view = page_tabs("community", {
@@ -6785,15 +6962,57 @@ elif page in ("Species", "Community"):
                        "recorded, in the selected period. Hatched months have no recordings.")
 
             st.subheader(f"Where the {se_com} is found")
-            taxon_key = gbif_taxon_key(se_sci)
-            if taxon_key:
-                gbif_distribution_map(taxon_key)
-                st.caption(f"Density of UK records on [GBIF](https://www.gbif.org/species/{int(taxon_key)}), "
-                           "all years. Shows where people have recorded it, so busy birding areas look denser.")
+            bbs_code = bbs_trends().get("species", {}).get(se_sci, {}).get("code")
+            has_survey_map = bbs_code is not None and bbs_map_file(bbs_code).exists()
+            map_view = "Records (GBIF)"
+            if has_survey_map:
+                map_view = st.segmented_control(
+                    "Map", ["Records (GBIF)", "Survey counts by year (BBS)"], default="Records (GBIF)",
+                    key=f"se_map_{se_sci}", label_visibility="collapsed") or "Records (GBIF)"
+            if map_view == "Records (GBIF)":
+                taxon_key = gbif_taxon_key(se_sci)
+                if taxon_key:
+                    gbif_distribution_map(taxon_key)
+                    st.caption(f"Density of UK records on [GBIF](https://www.gbif.org/species/{int(taxon_key)}), "
+                               "all years. Shows where people have recorded it, so busy birding areas look denser.")
+                else:
+                    st.caption("Couldn't find this species on GBIF just now.")
             else:
-                st.caption("Couldn't find this species on GBIF just now.")
+                bbs_survey_map(bbs_code, se_com)
+                st.caption(BBS_MAP_CAPTION)
 
             bbs_trend_section(se_sci, se_com)
+
+        elif sp_view == "UK survey map":
+            # Every species with a Breeding Bird Survey map, garden species under BirdNET's names.
+            garden = {sci: com for com, sci in site_species().items()}
+            by_code = {}  # one entry per survey species: some have two Latin names (e.g. Jackdaw)
+            for sci, v in sorted(bbs_trends().get("species", {}).items(), key=lambda kv: kv[0] not in garden):
+                if v.get("code") and v["code"] not in by_code and bbs_map_file(v["code"]).exists():
+                    by_code[v["code"]] = sci
+            entries = {sci: bbs_trends()["species"][sci] for sci in by_code.values()}
+            if not entries:
+                st.info("The survey maps aren't available just now.")
+            else:
+                names = {sci: garden.get(sci, v["bbs_name"]) for sci, v in entries.items()}
+                order = sorted(entries, key=lambda s: names[s].lower())
+                counts = species_detection_counts(*database_cache_signature(DB_PATH))
+                if st.session_state.get("ukmap_species") not in order:
+                    heard = [s for s in order if s in garden]
+                    st.session_state["ukmap_species"] = (max(heard, key=lambda s: counts.get(garden[s], 0))
+                                                         if heard else order[0])
+                um_sci = st.selectbox(
+                    "Species", order, key="ukmap_species",
+                    format_func=lambda s: names[s] + ("  · heard in your garden" if s in garden else ""),
+                    help="Species counted by the Breeding Bird Survey that are in this dashboard's lists. "
+                         "Sensitive species (e.g. Red Kite, Barn Owl) aren't in the survey's published counts.")
+                um_com = names[um_sci]
+                if um_sci in garden:
+                    st.markdown(f"Open the {link_species_html(um_com)} profile for what your garden hears.",
+                                unsafe_allow_html=True)
+                bbs_survey_map(entries[um_sci]["code"], um_com, height=600)
+                st.caption(BBS_MAP_CAPTION)
+                bbs_trend_section(um_sci, um_com)
 
         elif sp_view == "All species":
             summary = (
