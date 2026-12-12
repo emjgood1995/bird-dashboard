@@ -1106,6 +1106,114 @@ def habitat_of(sci_names):
     return sci_names.astype(str).map(lambda s: traits.get(s, {}).get("habitat", "Not assessed"))
 
 
+# UK breeding population changes from the BTO/JNCC/RSPB Breeding Bird Survey (Massimino et al.
+# 2025), built by scripts/build_bbs_trends.py: {"species": {Latin name: {...}}, "withheld": [...]}.
+BBS_TRENDS_PATH = APP_DIR / "species_bbs_trends.json"
+
+
+@st.cache_data(max_entries=2, show_spinner=False)
+def _load_bbs_trends(path, mtime_ns, size):
+    try:
+        return json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def bbs_trends():
+    return _load_bbs_trends(*file_cache_signature(BBS_TRENDS_PATH)) if BBS_TRENDS_PATH.exists() else {}
+
+
+def _pct(v):
+    return f"{v:+,d}%".replace("-", "−")
+
+
+def bbs_index_chart(yearly, trend_end, com):
+    """The yearly UK index (1995 = 100): each year's survey as dots, the smoothed trend as a line."""
+    years, idx, smooth = yearly["years"], yearly["index"], yearly["smooth"]
+    to_end = [k for k, y in enumerate(years) if y <= trend_end]
+
+    def vs_base(v):
+        return "the 1995 level" if round(v) == 100 else f"{abs(v - 100):.0f}% {'above' if v > 100 else 'below'} 1995"
+    fig = go.Figure()
+    fig.add_hline(y=100, line=dict(color="rgba(30,42,43,0.35)", width=1, dash="dot"))
+    fig.add_trace(go.Scatter(
+        x=years, y=idx, mode="markers", name="Each year's survey",
+        marker=dict(size=8, color="rgba(46,125,140,0.30)", line=dict(width=0)),
+        customdata=[vs_base(v) for v in idx],
+        hovertemplate="%{x}: %{y:.0f} (%{customdata})<extra>That year's survey</extra>"))
+    fig.add_trace(go.Scatter(
+        x=[years[k] for k in to_end], y=[smooth[k] for k in to_end], mode="lines", name="Smoothed trend",
+        line=dict(color="#2E7D8C", width=2.5, shape="spline"),
+        customdata=[vs_base(smooth[k]) for k in to_end],
+        hovertemplate="%{x}: %{y:.0f} (%{customdata})<extra>Smoothed trend</extra>"))
+    fig = style_fig(fig)
+    fig.update_layout(height=410, margin=dict(l=8, r=8, t=36, b=8), hovermode="closest")
+    fig.update_xaxes(dtick=5, range=[years[0] - 0.7, years[-1] + 0.7])
+    fig.update_yaxes(title_text="UK index (1995 = 100)", rangemode="tozero")
+    st.plotly_chart(fig, width="stretch", key=f"bbs_index_{com}", config={"displayModeBar": False})
+
+
+def bbs_trend_section(sci, com):
+    """UK breeding population change for one species: a sentence, then one figure per period."""
+    data = bbs_trends()
+    entry = data.get("species", {}).get(sci)
+    st.subheader("UK population trend")
+    if not entry or not entry.get("trends"):
+        if sci in data.get("withheld", []):
+            st.caption("The Breeding Bird Survey doesn't publish figures for this species: it withholds "
+                       "species whose UK breeding sites are rare or sensitive.")
+        elif data:
+            st.caption("The Breeding Bird Survey doesn't publish a UK trend for this species: it's too "
+                       "scarce in the survey squares, or doesn't breed in the UK.")
+        else:
+            st.caption("UK population trends aren't available just now.")
+        return
+    trends = entry["trends"]
+
+    def verb(t):
+        if not t["clear"]:
+            return "shown no clear change"
+        return f"{'risen' if t['change'] > 0 else 'fallen'} by {abs(t['change']):,}%"
+    longest = trends[0]
+    sentence = f"UK breeding numbers have **{verb(longest)}** since {longest['from']}"
+    ten = next((t for t in trends if t["to"] - t["from"] == 10), None)
+    if ten is not None and ten is not longest:
+        if not ten["clear"]:
+            sentence += ", with no clear change over the last 10 years"
+        elif longest["clear"] and (ten["change"] > 0) == (longest["change"] > 0):
+            sentence += f", and by {abs(ten['change']):,}% over the last 10 years"
+        else:
+            sentence += f", but have {verb(ten)} over the last 10 years"
+    st.markdown(sentence + ".")
+    yearly = entry.get("yearly")
+    if yearly:
+        fig_col, fig_area = st.columns([1, 2.2], gap="medium")
+        metric_cols = [fig_col] * len(trends)
+    else:
+        metric_cols = st.columns(len(trends))
+    for col, t in zip(metric_cols, trends):
+        rng = (f"{_pct(t['lcl'])} to {_pct(t['ucl'])}" if t["lcl"] is not None and t["ucl"] is not None
+               else f"at least {_pct(t['lcl'])}" if t["lcl"] is not None else "not available")
+        if t["clear"]:
+            col.metric(f"{t['from']}–{t['to']}", _pct(t["change"]),
+                       help=f"Change in the UK breeding population, {t['from']}–{t['to']}. 95% confidence "
+                            f"range: {rng}.")
+        else:
+            col.metric(f"{t['from']}–{t['to']}", "Unclear",
+                       help=f"Estimated {_pct(t['change'])}, but the 95% confidence range ({rng}) includes no "
+                            "change, so it isn't statistically clear.")
+    if yearly:
+        with fig_area:
+            bbs_index_chart(yearly, trends[0]["to"], com)
+    st.caption(f"From the BTO/JNCC/RSPB Breeding Bird Survey: volunteers count birds in about 3,500 random "
+               f"1 km squares each spring, and the {com} is recorded in about {entry['squares']:,} of them a "
+               "year. These are changes in the UK breeding population as a whole, not in your area. Hover "
+               "over a figure for its uncertainty range."
+               + (" The chart is an index of how many were counted each year, rebuilt from the survey's "
+                  "published counts with the BTO's method (the figures are the BTO's own): 100 is the "
+                  "1995 level, so 50 means half as many." if yearly else ""))
+
+
 def aerial_insectivores():
     """Species that feed on insects on the wing: AVONET lifestyle Aerial and diet Invertivore."""
     traits = species_traits()
@@ -6684,6 +6792,8 @@ elif page in ("Species", "Community"):
                            "all years. Shows where people have recorded it, so busy birding areas look denser.")
             else:
                 st.caption("Couldn't find this species on GBIF just now.")
+
+            bbs_trend_section(se_sci, se_com)
 
         elif sp_view == "All species":
             summary = (
