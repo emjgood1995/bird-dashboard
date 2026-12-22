@@ -1206,13 +1206,8 @@ def bbs_trend_section(sci, com):
     if yearly:
         with fig_area:
             bbs_index_chart(yearly, trends[0]["to"], com)
-    st.caption(f"From the BTO/JNCC/RSPB Breeding Bird Survey: volunteers count birds in about 3,500 random "
-               f"1 km squares each spring, and the {com} is recorded in about {entry['squares']:,} of them a "
-               "year. These are changes in the UK breeding population as a whole, not in your area. Hover "
-               "over a figure for its uncertainty range."
-               + (" The chart is an index of how many were counted each year, rebuilt from the survey's "
-                  "published counts with the BTO's method (the figures are the BTO's own): 100 is the "
-                  "1995 level, so 50 means half as many." if yearly else ""))
+    st.caption("UK-wide breeding numbers, not local ones, from the BTO/JNCC/RSPB Breeding Bird Survey."
+               + (" Chart: 1995 = 100." if yearly else ""))
 
 
 def aerial_insectivores():
@@ -1294,8 +1289,7 @@ def conservation_key():
             st.markdown(f'<span style="display:inline-block;width:0.8em;height:0.8em;border-radius:2px;'
                         f'background:{CONSERVATION_COLORS[cat]};margin-right:6px"></span>'
                         f'**{cat}**: {CONSERVATION_DEFINITIONS[cat]}', unsafe_allow_html=True)
-        st.caption("Birds of Conservation Concern 5 (Stanbury et al. 2021), the UK's joint review by "
-                   "the BTO, RSPB, JNCC and others. See Data Quality → Methods for the source.")
+        st.caption("Source: Birds of Conservation Concern 5 (Stanbury et al. 2021).")
 METHODS_PATH = APP_DIR / "methods.md"
 
 
@@ -1896,11 +1890,8 @@ def gbif_distribution_map(taxon_key, height=420):
 # scripts/build_bbs_maps.py. The browser bins sites into hexagons on GBIF's own grid.
 BBS_MAPS_DIR = APP_DIR / "bbs_maps"
 BBS_MAP_CAPTION = (
-    "Birds counted per surveyed 1 km square in each hexagon, over three years, from the BTO/JNCC/RSPB "
-    "Breeding Bird Survey's spring counts. Grey: squares surveyed but none counted; blank: no squares "
-    "surveyed. The colour classes stay the same every year, so years can be compared. Hexagons are on "
-    "GBIF's grid, about 20 km across (40 km zoomed out); each holds only a few survey squares, so single "
-    "hexagons are noisy: look for broad patterns. Press ▶ to play through the years.")
+    "Birds per surveyed 1 km square, three-year averages, from the BTO/JNCC/RSPB Breeding Bird Survey. "
+    "Grey: none counted. Blank: not surveyed. Single hexagons are noisy.")
 
 
 def bbs_map_file(code):
@@ -3055,7 +3046,7 @@ def add_period_record_insights(all_news, current_news, start_date, end_date, ins
                     insights,
                     68,
                     "Diversity",
-                    "Species mix was richer than usual",
+                    "More species than usual",
                     f"{current_species:,} species, {signed_pct_label(species_change)} vs a typical day.",
                     chart={"type": "species_mix_period"},
                 )
@@ -3670,7 +3661,7 @@ def add_community_mix_insights(all_news, current_news, start_date, end_date, ins
                     59,
                     "Community mix",
                     f"Species mix looked more like {best_season.lower()}",
-                    f"The current species mix matched historic {best_season.lower()} patterns more closely than {current_season.lower()}.",
+                    f"Closer to past {best_season.lower()} records than to {current_season.lower()}.",
                 )
 
     period_days = (end_date - start_date).days + 1
@@ -3695,7 +3686,7 @@ def add_community_mix_insights(all_news, current_news, start_date, end_date, ins
                 insights,
                 83,
                 "Community mix",
-                f"Richest species mix for a {period_noun(period_days)}",
+                f"Most species in a {period_noun(period_days)}",
                 f"{current_species:,} species detected in the selected period.",
                 chart={"type": "species_mix_period"},
             )
@@ -3706,7 +3697,7 @@ def add_community_mix_insights(all_news, current_news, start_date, end_date, ins
                     insights,
                     65,
                     "Community mix",
-                    "Species mix was narrower than usual",
+                    "Fewer species than usual",
                     f"{current_species:,} species, {signed_pct_label(change)} vs the typical {period_noun(period_days)}.",
                     chart={"type": "species_mix_period"},
                 )
@@ -3739,7 +3730,7 @@ def add_time_of_day_insights(all_news, current_news, start_date, end_date, insig
                 insights,
                 69,
                 "Time of day",
-                "Activity concentrated into one noisy hour",
+                "Over a third of activity in one hour",
                 f"{peak_count:,} detections ({peak_share:.0%}) came during {peak_hour:02d}:00-{(peak_hour + 1) % 24:02d}:00.",
                 chart={"type": "hourly_activity", "highlight_hours": [peak_hour]},
             )
@@ -3783,7 +3774,7 @@ def add_weather_insights(all_news, current_news, start_date, end_date, weather_d
                 insights,
                 67,
                 "Weather",
-                "Rain did not dampen activity",
+                "Busy despite the rain",
                 f"{rain_total:.1f} mm of rain, but detections were {signed_pct_label(activity_change)} vs expected.",
                 chart={"type": "weather_activity", "weather_metric": "precip_sum"},
             )
@@ -3792,7 +3783,7 @@ def add_weather_insights(all_news, current_news, start_date, end_date, weather_d
                 insights,
                 67,
                 "Weather",
-                "Strong wind coincided with quieter activity",
+                "Quieter in strong wind",
                 f"Peak wind was {peak_wind:.1f} km/h and detections were {signed_pct_label(activity_change)} vs expected.",
                 chart={"type": "weather_activity", "weather_metric": "wind_max"},
             )
@@ -3811,7 +3802,7 @@ def add_weather_insights(all_news, current_news, start_date, end_date, weather_d
                     insights,
                     61,
                     "Weather",
-                    "Warmest day had the richest species mix",
+                    "Most species on the warmest day",
                     f"{date_label(warmest['date'])}: {warmest['temp_max']:.1f}C max and {int(warmest['species_count'])} species.",
                     chart={"type": "weather_activity", "weather_metric": "temp_max"},
                 )
@@ -4448,7 +4439,7 @@ st.markdown(
     'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'
     '<path d="M16 7a4 4 0 0 0-7.5 1.9L4 13l4.5 1L10 20l3.6-5.2A6 6 0 0 0 20 9h-3"></path></svg></div>'
     '<div><div class="brand-name">Garden Bird Dashboard</div>'
-    '<div class="brand-tag">Detections across time, seasons and community composition</div></div></div>',
+    '<div class="brand-tag">What a garden microphone hears, day by day</div></div></div>',
     unsafe_allow_html=True,
 )
 
@@ -4676,7 +4667,6 @@ if show_period_filters:
     ))
 else:
     st.sidebar.subheader(":material/calendar_month: When")
-    st.sidebar.caption("Garden News has its own date controls at the top of the page.")
     period = remembered("period", "All time")
     time_of_year = remembered("time_of_year", "Any time of year")
 
@@ -4733,10 +4723,8 @@ with st.sidebar.expander(
         # A value restored from a link is already in session state; passing a default too warns.
         **({} if "f_min_conf" in st.session_state else {"value": conf_floor}), key="f_min_conf",
         help=(
-            "How sure BirdNET was of each identification. It starts at the lowest "
-            "confidence the recorder saves, so nothing is hidden by default. Raising it "
-            "hides less certain detections but also a lot of genuine ones. To check a doubtful "
-            "species, calibrate it on Data Quality → Calibrate."
+            "How sure BirdNET was of each identification. Raising it hides doubtful detections, "
+            "but also a lot of correct ones."
         ),
     )
     DETECTION_FILTERS = {
@@ -5455,8 +5443,7 @@ if page == "Garden News":
             st.divider()
             # ── Unusual this week ──
             st.markdown("**Unusual this week**")
-            uw_intro = (f"Species much busier or quieter in the 7 days to {daily_window_end:%a %d %b} than in the "
-                        "4 weeks before, counting only days the recorder was running.")
+            uw_intro = f"The 7 days to {daily_window_end:%a %d %b} against the 4 weeks before."
             up_days = recorder_days(*db_signature)
             running = set(up_days.loc[up_days["status"] == "Recording", "date"].dt.date)
             uw = unusual_this_week(
@@ -5466,10 +5453,9 @@ if page == "Garden News":
             uw_all = uw[uw["Species"] == "All birds"] if len(uw) else uw
             if len(uw_all):
                 _r = float(uw_all["ratio"].iloc[0])
-                uw_intro += (f" Birds overall were {abs(_r - 1):.0%} {'busier' if _r >= 1 else 'quieter'} this week, so each "
-                             "species is compared after allowing for that: only those that broke from the general "
-                             "pattern show up.")
-            st.caption(uw_intro + " Filled dots are clear differences; hollow dots may be chance.")
+                uw_intro += (f" Allows for birds overall being {abs(_r - 1):.0%} "
+                             f"{'busier' if _r >= 1 else 'quieter'}.")
+            st.caption(uw_intro + " Filled dots: clear difference. Hollow: may be chance.")
             uw_spp = uw[uw["Species"] != "All birds"] if len(uw) else uw
             uw_shown = uw_spp[uw_spp["evidence"] != "No clear difference"] if len(uw_spp) else uw_spp
             if uw.empty:
@@ -5663,11 +5649,8 @@ elif page == "Trends":
                 wx_low = f"dry days (under {rain_thresh:g} mm)"
                 wx_high = f"rainy days ({rain_thresh:g} mm or more)"
             st.caption(
-                f"Each species' activity on {wx_high} compared with {wx_low}, within the same month, so the "
-                "time of year doesn't count as weather. A species needs to be heard on 20+ days to be included. "
-                "**Filled dots** are clear differences, still significant after allowing for testing many "
-                "species at once; **hollow dots** are possible differences that may be chance. Wind and rain "
-                "also make birds harder to hear, so compare each species with the *All birds* line."
+                f"Activity on {wx_high} compared with {wx_low} in the same month. **Filled dots**: clear difference. "
+                "**Hollow dots**: may be chance. Wind and rain make all birds harder to hear, so compare with *All birds*."
             )
             day_counts = w_df.groupby(["date", "Com_Name"]).size().reset_index(name="n")
             effects = species_weather_effects(
@@ -5693,9 +5676,6 @@ elif page == "Trends":
     elif tr_view == "Year list":
         # ── Year list ──
         st.subheader("Year list")
-        st.caption("How many different species have been recorded so far each year. The shaded band is an "
-                   "estimate of how many species are detectable here in total, so the gap shows how many "
-                   "are probably still to find.")
         tr_df["doy"] = tr_df["timestamp"].dt.dayofyear
         first_seen = (
             tr_df.groupby(["year", "Com_Name"])["timestamp"].min().reset_index(name="First seen")
@@ -5969,8 +5949,7 @@ elif page == "Daily Rhythms":
 
         st.divider()
         st.subheader("Daily pattern through the year")
-        st.caption("Average detections per day in each hour, by month. Shows how the active part of the day "
-                   "stretches and shrinks with the seasons.")
+        st.caption("Average detections per day in each hour, by month.")
         hm = filtered.dropna(subset=["timestamp"])
         if hm.empty:
             st.info("No detections for the current filters.")
@@ -5996,10 +5975,8 @@ elif page == "Daily Rhythms":
         st.divider()
         st.subheader("Night-time birds")
         st.caption(
-            "Species recorded in full darkness: from an hour after sunset until two hours before sunrise. "
-            "Owls are genuinely nocturnal and Robins often sing under streetlights, but for most garden "
-            "birds a lot of night-time detections means BirdNET is probably mistaking another sound. "
-            "Those are worth checking on the Data Quality page."
+            "Detected from an hour after sunset to two hours before sunrise. Apart from owls and Robins, "
+            "frequent night detections are probably misidentifications."
         )
         nt_df = filtered.dropna(subset=["timestamp"])
         nt_sun = sun_times_for(nt_df)
@@ -6048,8 +6025,7 @@ elif page == "Daily Rhythms":
         # ── Dawn chorus order ──
         st.subheader("Who sings first")
         st.caption(
-            "The order species usually join the dawn chorus, measured from sunrise on each morning they "
-            "were heard. Dots show the typical (median) start; bars show the middle half of mornings."
+            "First song relative to sunrise. Dots: typical (median) start. Bars: the middle half of mornings."
         )
         do_df = filtered.dropna(subset=["timestamp"])
         do_sun = sun_times_for(do_df)
@@ -6318,10 +6294,7 @@ elif page == "Data Quality":
             st.info("No calibration clips yet. The Pi adds a random sample each night after 03:45.")
         else:
             st.caption(
-                "A random sample of each species' detections, spread across BirdNET's confidence range. "
-                "Listen and say whether it really is the species named: the score, date and time are hidden "
-                "so they can't sway you. A few minutes per species gives a measured accuracy for that species "
-                "(the method of Singer et al. 2024), used to filter the dashboard later."
+                "Is it the species named? The score, date and time are hidden to keep answers unbiased."
             )
             if st.session_state.get("calib_error"):
                 st.warning(st.session_state["calib_error"])
@@ -6379,11 +6352,9 @@ elif page == "Data Quality":
                     # text when only its label changes, so a count lagged an answer behind the bar
                     # below. The status changes rarely, so it stays right.
                     format_func=lambda sp: f"{sp} · {calibration_status_label(sp, progress.loc[sp])}",
-                    help="Species with the most clips are listed first. Each can hold up to "
-                         f"{target} clips once the sample is complete. ✓ calibrated: accuracy measured; "
-                         "⚠ unreliable: too often wrong to trust; in progress: fewer than "
-                         f"{CALIB_MIN_ANSWERED} answers (or too few confidence bands) so far; all answered: "
-                         "nothing left until more clips are sampled. The bar below shows how many you've answered.",
+                    help="Most clips first. ✓ calibrated: accuracy measured. ⚠ unreliable: too often wrong to trust. "
+                         f"In progress: fewer than {CALIB_MIN_ANSWERED} answers, or too few confidence bands. "
+                         "All answered: waiting for more clips.",
                 )
                 sp_cal = cal[cal["Com_Name"] == cal_species].set_index("key")
                 order = sorted(sp_cal.index)
@@ -6423,9 +6394,7 @@ elif page == "Data Quality":
                                        "or family) have been recorded here yet. Species you say its clips really were "
                                        "will appear here too.", unsafe_allow_html=True)
                         else:
-                            st.caption(f"The same for every {link_species_html(cal_species, new_tab=True)} clip: species "
-                                       "you've said its clips really were, and relatives recorded at this site (same "
-                                       "genus, then same family). Open only if unsure.", unsafe_allow_html=True)
+                            st.caption("Relatives recorded here, and species you've said these clips really were. Open only if unsure.")
                             alt_labels = [f"{a['com']} ({a['why']})" for a in alts]
                             a_l, a_r = st.columns(2, gap="medium")
                             with a_l:
@@ -6508,10 +6477,8 @@ elif page == "Data Quality":
 
     elif dq_view == "Accuracy":
         st.caption(
-            "How often each species' detections are right at this site, measured from your blind answers "
-            f"on Calibrate (method: Singer et al. 2024). A species needs {CALIB_MIN_ANSWERED} answers across "
-            f"{CALIB_MIN_BANDS}+ confidence bands to be judged. Each gets the rule that keeps the most detections "
-            f"while being at least {CALIB_TARGET:.0%} correct; with no such rule it's marked unreliable."
+            f"Share of detections that are correct, from your Calibrate answers. Judged after {CALIB_MIN_ANSWERED} answers "
+            f"across {CALIB_MIN_BANDS}+ confidence bands; unreliable means no rule reached {CALIB_TARGET:.0%} correct."
         )
         statuses = pd.Series({c: r["status"] for c, r in CALIB_RESULTS.items()}, dtype="object")
         a1, a2, a3 = st.columns(3)
@@ -6562,9 +6529,7 @@ elif page == "Data Quality":
                                            "verify by ear rather than misidentified."),
                 },
             )
-            st.caption("False negatives and true negatives (birds BirdNET missed) can't be measured, because "
-                       "the recorder only keeps what it detected; this is the half of the confusion matrix "
-                       "the data supports.")
+            st.caption("Birds BirdNET missed can't be measured, because the recorder only keeps what it detected.")
         else:
             st.info(f"No species has {CALIB_MIN_ANSWERED} answers yet. Keep going on Calibrate; species "
                     "appear here as they reach the minimum.")
@@ -6581,9 +6546,7 @@ elif page == "Data Quality":
 
         # ── What BirdNET mistakes for what ──
         st.subheader("Mistaken for")
-        st.caption("When you answer 'No' on Calibrate you can say what it really was. This is the site's own "
-                   "record of which species BirdNET confuses, built only from those optional notes. It isn't "
-                   "used in the accuracy figures above.")
+        st.caption("What you said the bird really was when you answered 'No' on Calibrate. Not used in the accuracy figures.")
         mf_sample, _ = calibration_sample()
         mf_answers = calibration_answers()
         if not mf_sample.empty:
@@ -6605,10 +6568,8 @@ elif page == "Data Quality":
         # ── Recorder uptime ──
         st.subheader("Recorder uptime")
         st.caption(
-            "Every day since recording began, shaded by how many detections were saved. Crosses mark days with "
-            "no detections at all, and circles days with under a fifth of the usual for that fortnight: the "
-            "recorder was probably off for some or all of the day. Bear these in mind when a chart dips, "
-            "because a quiet day and a missing day look the same on a trend line."
+            "Crosses: no detections. Circles: far fewer than usual. The recorder was probably off for some or all of "
+            "those days."
         )
         up = recorder_days(*db_signature)
         if up.empty:
@@ -6657,12 +6618,8 @@ elif page == "Data Quality":
         # ── One-off detections ──
         st.subheader("One-off detections")
         st.caption(
-            "Species detected only once on a given day. A bird within range almost always calls more "
-            "than once (at this site, birds that are certainly present had a lone detection on only "
-            "3% of days), so these are mostly misidentifications. "
-            + ("Species not yet calibrated have these hidden; choose 'Everything BirdNET recorded' "
-               "under Filter birds to include them." if hide_one_offs
-               else "They're currently included in the dashboard.")
+            "Species detected only once in a day. Most are probably misidentifications. "
+            + ("Hidden for species not yet calibrated." if hide_one_offs else "Currently included in the dashboard.")
         )
         oo = one_off_detections(*db_signature, start_date, end_date)
         o1, o2, o3 = st.columns(3)
@@ -6742,10 +6699,8 @@ elif page == "Data Quality":
 
         # ── Species not on the British List ──
         st.subheader("Species not on the British List")
-        st.caption("Species BirdNET named that aren't in the UK status table, which covers every species on the "
-                   "British List (BOU). They are almost always misidentifications of birds that don't occur here. "
-                   "Their detections still count everywhere, shown as 'Review Recording'; the Calibrate tab is the "
-                   "way to check them.")
+        st.caption("Almost always misidentifications. They still count everywhere, shown as 'Review Recording'; "
+                   "check them on Calibrate.")
         if len(review_df):
             todo = (review_df.dropna(subset=["timestamp"]).groupby(["Com_Name", "Sci_Name"])
                     .agg(Detections=("timestamp", "size"), First=("timestamp", "min"), Last=("timestamp", "max"))
@@ -6825,7 +6780,7 @@ elif page in ("Species", "Community"):
             se_com, se_sci = row["Com_Name"], row["Sci_Name"]
             sp_df = sp_all[sp_all["Com_Name"] == se_com]
             if chosen_label == bird_of_day:
-                st.caption("⭐ Bird of the day: a different species is picked each day.")
+                st.caption("⭐ Bird of the day")
 
             se_status = sp_df["UK_Status"].mode().iloc[0] if len(sp_df) else "Unknown"
             se_diet = sp_df["Diet"].mode().iloc[0] if len(sp_df) else "Unclassified"
@@ -6956,10 +6911,8 @@ elif page in ("Species", "Community"):
                        else "no recordings in this month" for m in range(1, 13)]
             st.caption("In your garden")
             st.markdown(seasonality_strip(g_vals, g_notes), unsafe_allow_html=True)
-            st.caption("Darker means a bigger share of the year's activity. UK strip: each month's share of all "
-                       f"UK bird records on GBIF ({GBIF_YEARS.replace(',', '–')}) that are this species, which "
-                       "evens out the seasons when more people go birding. Garden strip: detections per day "
-                       "recorded, in the selected period. Hatched months have no recordings.")
+            st.caption("Darker: a bigger share of the year's activity, adjusted for how much birding or recording was done. "
+                       "Hatched: no recordings.")
 
             st.subheader(f"Where the {se_com} is found")
             bbs_code = bbs_trends().get("species", {}).get(se_sci, {}).get("code")
@@ -7190,10 +7143,7 @@ elif page in ("Species", "Community"):
             # ── Migration timeline ──
             st.subheader("Migration timeline")
             st.caption(
-                "When each migrant was heard: a tick for every day it was recorded, on a line from first to last. "
-                "Sorted by arrival. ◀ means it was already here at the start of the period shown, and ▶ that it was still being heard at the end, "
-                "so the true arrival or departure is outside the record. Uses the Filter birds settings, so stray "
-                "misidentifications don't stretch the dates."
+                "One tick per day heard. ◀ already here when the period starts; ▶ still here when it ends."
             )
             mig_groups = {"Summer visitor": "Summer visitors", "Winter visitor": "Winter visitors",
                           "Passage migrant": "Passage migrants"}
@@ -7349,9 +7299,7 @@ elif page in ("Species", "Community"):
         elif sp_view == "How species relate":
             st.subheader("Which birds have similar habits")
             st.caption(
-                "Each dot is a species. Species close together share a similar pattern of activity, "
-                "by time of day, month or season (choose below). Shaded areas group species that "
-                "peak at the same time. Hover over a dot to see which bird it is."
+                "Species close together are active at similar times. Shaded areas share a peak."
             )
 
             nmds_c1, nmds_c2, nmds_c3 = st.columns(3)
@@ -7553,8 +7501,7 @@ elif page in ("Species", "Community"):
             # ── Species Co-occurrence ──
             st.subheader("Which birds turn up together")
             st.caption(
-                "How often two species are recorded in the same hour (or day). Darker squares mean the pair "
-                "usually turn up together; 1.0 means the rarer of the two was never recorded without the other."
+                "Darker: more often recorded in the same hour (or day). 1.0: the rarer one was never recorded without the other."
             )
             co1, co2 = st.columns(2)
             co_topn = co1.slider("Number of species", 5, 25, 15, key="co_topn",
@@ -7610,10 +7557,7 @@ elif page in ("Species", "Community"):
                 st.plotly_chart(style_fig(fig), width="stretch")
 
         elif sp_view == "Conservation":
-            st.caption("Uses the UK Birds of Conservation Concern lists (BoCC5, 2021) and the period chosen "
-                       "in the sidebar; 'All time' gives the fullest picture. For the habitat groups behind "
-                       "the UK's farmland, woodland and wetland bird indicators, see Community → "
-                       "Make-up & diversity, grouped by Habitat.")
+            st.caption("Red and Amber lists from UK Birds of Conservation Concern 5 (2021).")
             cons_df = sp_all[["timestamp", "date", "Com_Name", "Sci_Name", "Conservation"]]
             heard = cons_df.drop_duplicates("Com_Name")
             n_red = int((heard["Conservation"] == "Red").sum())
@@ -7626,8 +7570,7 @@ elif page in ("Species", "Community"):
 
             # ── Share of concern over time ──
             st.subheader("Share of species of conservation concern")
-            st.caption("Each week, the share of species heard that are Red or Amber listed. It shows when the "
-                       "garden matters most: e.g. spring for summer migrants, winter for visiting thrushes.")
+            st.caption("Share of the species heard each week that are Red or Amber listed.")
             wk = cons_df.assign(week=cons_df["timestamp"].dt.to_period("W-SUN").dt.start_time)
             per_week = (wk.drop_duplicates(["week", "Com_Name"]).groupby("week")["Conservation"]
                         .value_counts().unstack(fill_value=0))
@@ -7660,8 +7603,7 @@ elif page in ("Species", "Community"):
                                   format_func=lambda c: f"{c}-listed")
             latest_year = int(cons_df["timestamp"].dt.year.max())
             wdf = cons_df[(cons_df["Conservation"] == watch_list) & (cons_df["timestamp"].dt.year == latest_year)]
-            st.caption(f"Every day each {watch_list}-listed species was heard in {latest_year}: one tick per day, "
-                       "most often heard at the top. A ready-made record for your county bird recorder.")
+            st.caption(f"One tick for each day heard in {latest_year}, most often heard at the top.")
             if wdf.empty:
                 st.info(f"No {watch_list}-listed species heard in {latest_year} for the current filters.")
             else:
@@ -7690,9 +7632,7 @@ elif page in ("Species", "Community"):
             st.divider()
             st.subheader("Aerial insect-eaters")
             aerial = [sp for sp in aerial_insectivores() if sp in set(cons_df["Com_Name"].astype(str))]
-            st.caption("Birds that catch insects on the wing (AVONET: aerial lifestyle, invertivore diet), a "
-                       "group in steep national decline. When they were here, and how warmth, wind and rain "
-                       "change their activity compared with similar days in the same month.")
+            st.caption("Birds that catch insects on the wing: when they were here, and how weather affects their activity.")
             if not aerial:
                 st.info("No aerial insect-eaters heard in this period.")
             else:
@@ -7737,10 +7677,8 @@ elif page in ("Species", "Community"):
                             ev = pd.DataFrame(rows).pivot(index="Species", columns="Weather", values="Evidence")
                             tbl = tbl.where(ev.ne("No clear difference"), tbl + " ·")
                             show_table(tbl.reset_index(), hide_index=True, width="stretch")
-                            st.caption("Activity compared with the opposite third of days (or dry days) in the same "
-                                       "month, with 95% ranges. Entries marked · show no clear difference. Compare "
-                                       "with 'All birds': wind and rain also make every bird harder to hear. Method: "
-                                       "Data Quality → Methods, section 7.")
+                            st.caption("Compared with the opposite third of days (or dry days) in the same month, with 95% ranges. "
+                                       "·: no clear difference. Wind and rain make all birds harder to hear, so compare with 'All birds'.")
                         else:
                             st.caption("Not enough days yet to compare their activity with the weather.")
 

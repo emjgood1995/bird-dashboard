@@ -110,7 +110,7 @@ The 95% range uses Chao's variance formula with a log-normal interval, so it can
 
 **Dawn chorus.** For each morning a species was heard, its first detection is measured in minutes before or after that day's sunrise. The chart shows the median and the middle half (25th to 75th percentile) across mornings, so one early or late morning doesn't move a species' position much.
 
-**Night-time birds.** Species detected in full darkness, from one hour after sunset until two hours before sunrise. If sunrise times are unavailable, 23:00–03:00 is used.
+**Night-time birds.** Species detected in full darkness, from one hour after sunset until two hours before sunrise. If sunrise times are unavailable, 23:00–03:00 is used. Owls call at night and Robins often sing under streetlights, but for most garden birds a lot of night-time detections suggests BirdNET is mistaking another sound, so those species are worth calibrating. Nothing is hidden because of the hour.
 
 ### 7. Weather
 
